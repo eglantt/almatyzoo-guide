@@ -1,0 +1,1209 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Демо 001a — Полевой режим 2.0</title>
+<link rel="stylesheet" href="../lib/leaflet.css">
+<style>
+/* Демо 001a «Полевой режим 2.0» (доработка 001: несколько узлов, сдвиг и поворот, масштаб до 24, иконки как в приложении,
+   формы мест, загрузка старых выгрузок). Хранилище то же, что у 001 (zoo_demo001_*) — правки из 001 подхватываются.
+   Демо 001. Путеводитель по Алматинскому зоопарку, к версии 0.1.15-alpha.
+   Своё хранилище (zoo_demo001_*), Service Worker не регистрируется, приложение не трогается.
+   Общие файлы (Leaflet, данные, подложки, шрифты) — из репозитория по относительным путям. */
+@font-face { font-family: Nunito; font-weight: 400; font-display: swap; src: url(../fonts/nunito-cyrillic-400-normal.woff2) format('woff2'); unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116; }
+@font-face { font-family: Nunito; font-weight: 400; font-display: swap; src: url(../fonts/nunito-cyrillic-ext-400-normal.woff2) format('woff2'); unicode-range: U+0460-052F,U+1C80-1C88,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F; }
+@font-face { font-family: Nunito; font-weight: 400; font-display: swap; src: url(../fonts/nunito-latin-400-normal.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: Nunito; font-weight: 700; font-display: swap; src: url(../fonts/nunito-cyrillic-700-normal.woff2) format('woff2'); unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116; }
+@font-face { font-family: Nunito; font-weight: 700; font-display: swap; src: url(../fonts/nunito-cyrillic-ext-700-normal.woff2) format('woff2'); unicode-range: U+0460-052F,U+1C80-1C88,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F; }
+@font-face { font-family: Nunito; font-weight: 700; font-display: swap; src: url(../fonts/nunito-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+:root { --g: #4E8C12; --gd: #2E5A0A; --bg: #F7F8F4; --tx: #1A1A1A; --tx2: #5A5A5A; --line: #dcdfd5; --red: #D32F2F; --blue: #1E88E5; --pink: #e0218a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--tx); font: 15px/1.35 Nunito, system-ui, sans-serif; }
+button, input, select, textarea { font: inherit; }
+#app { display: grid; grid-template-columns: 1fr 370px; grid-template-rows: auto 1fr auto; height: 100%; }
+header { grid-column: 1 / 3; display: flex; align-items: center; gap: .6rem; padding: .35rem .8rem; background: #fff; border-bottom: 1px solid var(--line); }
+header b { color: var(--gd); }
+header .tag { font-size: .8rem; color: var(--tx2); }
+header .sp { flex: 1; }
+#map { grid-column: 1; grid-row: 2; position: relative; background: #f4f3ef; }
+#panel { grid-column: 2; grid-row: 2 / 4; background: #fff; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+#hint { grid-column: 1; grid-row: 3; padding: .35rem .8rem; background: #263a12; color: #fff; font-size: .9rem; min-height: 2rem; }
+.tabs { display: flex; border-bottom: 1px solid var(--line); }
+.tabs button { flex: 1; border: 0; background: none; padding: .55rem .3rem; font-weight: 700; color: var(--tx2); border-bottom: 3px solid transparent; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--gd); border-bottom-color: var(--g); }
+.tabs .cnt { font-weight: 400; font-size: .8rem; }
+.pane { flex: 1; overflow: auto; padding: .7rem .8rem 1.2rem; min-height: 0; }
+.pane[hidden] { display: none; }
+h3 { margin: .9rem 0 .4rem; font-size: .95rem; color: var(--gd); }
+h3:first-child { margin-top: 0; }
+.tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; }
+.tool { display: flex; flex-direction: column; align-items: center; gap: .1rem; padding: .45rem .2rem; border: 1px solid var(--line); border-radius: .6rem; background: #fff; cursor: pointer; font-size: .82rem; text-align: center; }
+.tool .ic { font-size: 1.15rem; line-height: 1; font-weight: 700; }
+.tool kbd { font-size: .68rem; color: var(--tx2); font-family: inherit; }
+.tool[aria-pressed="true"] { background: var(--g); border-color: var(--g); color: #fff; }
+.tool[aria-pressed="true"] kbd { color: #dfe; }
+.row { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: .3rem 0; }
+.row label { display: flex; gap: .3rem; align-items: center; }
+.btn { border: 1px solid var(--line); background: #fff; border-radius: .5rem; padding: .35rem .65rem; cursor: pointer; }
+.btn:hover { border-color: var(--g); }
+.btn.pri { background: var(--g); border-color: var(--g); color: #fff; }
+.btn.dng { color: var(--red); border-color: #f0c4c4; }
+.btn[aria-pressed="true"] { background: #e7f1dc; border-color: var(--g); }
+.btn:disabled { opacity: .45; cursor: default; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: .5rem; overflow: hidden; flex-wrap: wrap; }
+.seg button { border: 0; background: #fff; padding: .3rem .6rem; cursor: pointer; border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--g); color: #fff; }
+.muted { color: var(--tx2); font-size: .85rem; }
+.sw { width: 1.6rem; height: 1.6rem; border-radius: .35rem; border: 2px solid #fff; box-shadow: 0 0 0 1px #bbb; cursor: pointer; padding: 0; }
+.sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--g); }
+input[type=range] { width: 9rem; }
+input[type=text], input[type=search], textarea, select { border: 1px solid var(--line); border-radius: .45rem; padding: .3rem .45rem; background: #fff; max-width: 100%; }
+textarea { width: 100%; min-height: 4rem; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; gap: .4rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #eef0ea; }
+.list li .t { flex: 1; min-width: 0; }
+.list li .t small { display: block; color: var(--tx2); }
+.chip { display: inline-block; font-size: .75rem; padding: 0 .4rem; border-radius: 1rem; background: #eef3e6; color: var(--gd); }
+.cnts { display: flex; flex-wrap: wrap; gap: .3rem; }
+.cnts span { font-size: .8rem; background: #f1f3ee; border-radius: 1rem; padding: .05rem .5rem; }
+/* карта */
+.mapbar { position: absolute; z-index: 800; left: .5rem; top: .5rem; background: rgba(255,255,255,.95); border-radius: .6rem; padding: .35rem .45rem; box-shadow: 0 1px 4px rgba(0,0,0,.2); font-size: .85rem; max-width: calc(100% - 1rem); }
+.mapbar .row { margin: .15rem 0; }
+.cross { position: absolute; z-index: 790; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; display: none; }
+.cross::before, .cross::after { content: ''; position: absolute; background: var(--pink); }
+.cross::before { left: 16px; top: 0; width: 2px; height: 34px; }
+.cross::after { top: 16px; left: 0; height: 2px; width: 34px; }
+body.drawing .cross { display: block; }
+.addpt { position: absolute; z-index: 800; right: .6rem; bottom: 1.6rem; display: none; }
+body.drawing .addpt { display: block; }
+body.drawing #bDone, body.drawing #bCancel { display: inline-block; } #bDone, #bCancel { display: none; }
+body.drawtool .cross { display: block; }
+@media (max-width: 899px) { body.drawtool .addpt { display: block; } }
+.vx { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; border: 2px solid var(--pink); cursor: grab; }
+.vx.mid { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; opacity: .65; border-style: dashed; }
+.vx.sel { background: var(--pink); box-shadow: 0 0 0 3px rgba(224,33,138,.3); }
+.th { width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: var(--pink); color: #fff; font: 700 18px/30px Nunito, sans-serif; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.4); cursor: move; }
+.th.rot { background: #fff; color: var(--pink); border: 2px solid var(--pink); line-height: 26px; }
+.leaflet-tooltip.dlbl { font: 700 12px Nunito, sans-serif; padding: 1px 6px; background: #263a12; color: #fff; border: 0; }
+.leaflet-tooltip.dlbl::before { display: none; }
+/* иконки мест — как в приложении (маркер стиля А, набор icons/sprite.svg) */
+.zmk { background: transparent; border: 0; filter: drop-shadow(0 1.5px 1.5px rgba(0,0,0,.3)); }
+.zmk svg { width: 36px; height: 36px; display: block; }
+.zmk svg svg { width: 18px; height: 18px; }
+.zmk.ghost > svg { opacity: .5; }
+.zmk.staff > svg { opacity: .8; }
+.zmk.hid > svg { opacity: .35; }
+.zmk.hid::after { content: ""; position: absolute; left: 4px; right: 4px; top: 16px; height: 4px; border-radius: 2px; background: #D32F2F; transform: rotate(-45deg); }
+.zmk.sel > svg { filter: drop-shadow(0 0 2px #e0218a) drop-shadow(0 0 3px #e0218a); }
+.icgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: .25rem; }
+.icgrid button { border: 1px solid var(--line); background: #fff; border-radius: .4rem; padding: 2px; cursor: pointer; }
+.icgrid button[aria-pressed="true"] { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }
+.icgrid svg { width: 30px; height: 30px; display: block; margin: auto; }
+.pm { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.pm.sel { box-shadow: 0 0 0 3px var(--pink); }
+.gt { width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 4px; color: #fff; font: 700 11px/18px Nunito, sans-serif; text-align: center; border: 1px solid #fff; }
+.nt { width: 22px; height: 22px; margin: -22px 0 0 -11px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #f2c230; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.nt span { display: block; transform: rotate(45deg); text-align: center; font: 700 12px/18px Nunito, sans-serif; }
+.xm { color: var(--red); font: 700 20px/20px Nunito, sans-serif; width: 20px; height: 20px; margin: -10px 0 0 -10px; text-align: center; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.leaflet-tooltip.plbl { font: 700 12px Nunito, sans-serif; padding: 1px 5px; }
+/* телефон */
+#mtools { display: none; }
+@media (max-width: 899px) {
+  #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto auto auto; }
+  header { grid-column: 1; }
+  header .tag { display: none; }
+  #map { grid-row: 2; }
+  #hint { grid-row: 3; font-size: .82rem; }
+  #mtools { display: flex; grid-row: 4; overflow-x: auto; gap: .3rem; padding: .35rem; background: #fff; border-top: 1px solid var(--line); }
+  #mtools .tool { min-width: 4.2rem; }
+  #mtools kbd { display: none; }
+  #panel { grid-column: 1; grid-row: 5; max-height: 42vh; border-left: 0; border-top: 1px solid var(--line); }
+  #panel.min .pane { display: none; }
+  #paneTools .tools { display: none; }
+  .mapbar { font-size: .78rem; }
+  .addpt { display: none; }
+  body.drawing .addpt, body.drawtool .addpt { display: block; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <b>Демо 001a — Полевой режим 2.0</b><span class="tag">Путеводитель по Алматинскому зоопарку · к версии 0.1.15 · правки хранятся только в этом браузере</span>
+    <span class="sp"></span>
+    <button class="btn" id="bUndo" title="Отменить (Ctrl+Z)">↶</button><button class="btn" id="bRedo" title="Повторить (Ctrl+Y)">↷</button>
+  </header>
+  <div id="map">
+    <div class="mapbar" id="mapbar"></div>
+    <div class="cross"></div>
+    <div class="addpt"><button class="btn pri" id="bAddPt">+ точка в прицел</button> <button class="btn pri" id="bDone">Готово</button> <button class="btn" id="bCancel">Отмена</button></div>
+  </div>
+  <div id="hint">Загрузка…</div>
+  <div id="mtools"></div>
+  <aside id="panel">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="tools" aria-selected="true">Инструменты</button>
+      <button role="tab" data-tab="props" aria-selected="false">Свойства</button>
+      <button role="tab" data-tab="edits" aria-selected="false">Правки <span class="cnt" id="editCnt"></span></button>
+    </div>
+    <div class="pane" id="paneTools"></div>
+    <div class="pane" id="paneProps" hidden></div>
+    <div class="pane" id="paneEdits" hidden></div>
+  </aside>
+</div>
+<div id="sprite" aria-hidden="true"></div>
+<input type="file" id="fileIn" accept=".geojson,.json,application/json" hidden>
+<script src="../lib/leaflet.js"></script>
+<script>
+'use strict';
+(function () {
+/* ================= основа ================= */
+const KEY = { edits: 'zoo_demo001_edits', ui: 'zoo_demo001_ui' };
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* хранилище недоступно — правки живут до закрытия */ } }
+};
+const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const r7 = v => Math.round(v * 1e7) / 1e7;
+const rll = ll => [r7(ll.lat != null ? ll.lat : ll[0]), r7(ll.lng != null ? ll.lng : ll[1])];
+let D, LY, BASE, TOPO, map, lat0, lng0, KX;
+const KY = 111320;
+const toM = ll => [((ll[1] - lng0) * KX), ((ll[0] - lat0) * KY)];
+const toLL = m => [r7(lat0 + m[1] / KY), r7(lng0 + m[0] / KX)];
+
+/* ================= состояние ================= */
+const UI = Object.assign({ base: 'top', baseOp: 1, draw: true, drawOp: 0.9, show: { bld: true, fence: true, tree: true, water: true, path: true, place: true } }, store.get(KEY.ui, {}));
+let edits = store.get(KEY.edits, []);
+let undoStack = [], redoStack = [];
+let xf = null;   // 001a: «Сдвинуть и повернуть» объект целиком
+let tool = 'select', sel = null, draft = null, nodeEdit = null, snapOn = true, animalZone = null, listFilter = 'all';
+const saveUI = () => store.set(KEY.ui, UI);
+function commit(mut, label) {
+  undoStack.push(JSON.stringify(edits)); if (undoStack.length > 150) undoStack.shift(); redoStack = [];
+  mut(); store.set(KEY.edits, edits); refreshAll(); hint(label ? 'Сохранено: ' + label : null);
+}
+function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify(edits)); edits = JSON.parse(undoStack.pop()); store.set(KEY.edits, edits); closeNodes(); refreshAll(); hint('Отменено'); }
+function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify(edits)); edits = JSON.parse(redoStack.pop()); store.set(KEY.edits, edits); closeNodes(); refreshAll(); hint('Повторено'); }
+const newId = () => 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+const findEdit = id => edits.find(e => e.id === id);
+const editFor = (kind, target) => edits.find(e => e.kind === kind && e.target === target);
+
+/* ================= справочники ================= */
+const KIND = {
+  path: 'Дорожка', plaza: 'Площадка', fence: 'Ограда', gate: 'Ворота', building: 'Здание', umbrella: 'Навес-грибок',
+  tree: 'Дерево', water: 'Вода', remove: 'Убрать', note: 'Заметка', place: 'Место', boundary: 'Граница', animal: 'Животные',
+  legacy: 'Старая выгрузка'
+};
+const TOOLS = [
+  ['select', '➤', 'Выбор', 'V'], ['path', '〰', 'Дорожка', 'P'], ['plaza', '▭', 'Площадка', 'A'], ['fence', '┼', 'Ограда', 'F'],
+  ['gate', '⊓', 'Ворота', 'G'], ['building', '⌂', 'Здание', 'B'], ['umbrella', '☂', 'Грибок', 'U'], ['tree', '♣', 'Дерево', 'T'],
+  ['water', '≈', 'Вода', 'W'], ['remove', '✕', 'Убрать', 'X'], ['note', '✎', 'Заметка', 'N'], ['place', '●', 'Места', 'M'],
+  ['boundary', '◌', 'Граница', 'O'], ['animal', '🐾', 'Животные', 'L']
+];
+const SURF = { asphalt: 'Асфальт', tile: 'Плитка', concrete: 'Бетон' };
+const SURF_C = { asphalt: '#8d8d88', tile: '#c9a27a', concrete: '#b9b6ad' };
+const FTYPE = { enclosure: 'Ограда вольера', outer: 'Внешняя ограда', mesh: 'Сетка', wall: 'Глухая стена' };
+const FTYPE_C = { enclosure: '#3d4a33', outer: '#1d2a14', mesh: '#5b7f9a', wall: '#7a4f2a' };
+const GTYPE = { gate: 'Ворота', wicket: 'Калитка', barrier: 'Шлагбаум' };
+const GUSE = { foot: 'Пешеходные', vehicle: 'Въезд для техники' };
+const ROOF = { flat: 'Плоская', gable: 'Двускатная', shed: 'Односкатная', hip: 'Вальмовая (4 ската)', cone: 'Конус', pyramid: 'Шатёр' };
+const MATS = [
+  ['terracotta', 'Черепица красная', '#b66242'], ['pink', 'Черепица розовая', '#c4786e'], ['metal', 'Металл серый', '#babec0'],
+  ['green', 'Металл зелёный', '#60846a'], ['blue', 'Профлист синий', '#4a6e9a'], ['brown', 'Профлист коричневый', '#6e4a36'],
+  ['slate', 'Шифер / тёмный', '#687078'], ['membrane', 'Мембрана / плоская', '#969692']
+];
+const CAT_C = { animal: '#4E8C12', infra: '#2E5A0A', food: '#C4920A', service: '#6E6E6E', outside: '#5A5A5A', new: '#e0218a' };
+const BASES = [['top', 'Вид сверху'], ['scheme', 'Схема'], ['sat', 'Спутник'], ['hyb', 'Гибрид']];
+
+/* ================= загрузка ================= */
+const getJSON = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' — ' + r.status); return r.json(); });
+Promise.all([getJSON('../data.json'), getJSON('demo_001_layer.json'), getJSON('../map/base.json'), getJSON('../map/topo.json')])
+  .then(([d, l, b, t]) => { D = d; LY = l; BASE = b; TOPO = t; start(); })
+  .catch(e => { $('#hint').textContent = 'Не загрузились данные: ' + e.message + '. Демо открывается по ссылке на GitHub Pages или через локальный сервер.'; });
+
+function start() {
+  [lat0, lng0] = LY.center; KX = 111320 * Math.cos(lat0 * Math.PI / 180);
+  // 001a: для правки — масштаб до 24 (подложки растягиваются, контуры и узлы остаются чёткими); колесо — мелкими шагами
+  map = L.map('map', { zoomControl: false, minZoom: 15, maxZoom: 24, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 120, doubleClickZoom: true, boxZoom: false, attributionControl: true });
+  map.attributionControl.setPrefix(false);
+  L.control.zoom({ position: 'topright' }).addTo(map);
+  map.fitBounds(L.latLngBounds(LY.zooBoundary), { padding: [10, 10] });
+  fetch('../icons/sprite.svg').then(r => r.text()).then(t => { $('#sprite').innerHTML = t; }).catch(() => hint('Иконки не загрузились'));
+  makePanes(); makeBases(); makeObjects(); makePlaces();
+  map.on('zoomend', () => { const z = map.getZoom(); if (z > 20) hint('Масштаб ' + z.toFixed(2).replace(/\.?0+$/, '') + ' — подложка растянута, контуры точные'); });
+  edLayer = L.layerGroup().addTo(map); hLayer = L.layerGroup().addTo(map);
+  renderToolsPane(); renderMTools(); renderMapbar();
+  bindMap(); bindKeys(); bindPanel(); bindBoxSelect();
+  applyBase(); refreshAll();
+  setTool('select');
+}
+
+/* ================= слои ================= */
+let rObj, rEd, sat, top, schemeG, hybG, objG = {}, objIndex = {}, placeMarkers = {}, edLayer, hLayer;
+function makePanes() {
+  map.createPane('scheme').style.zIndex = 150;
+  map.createPane('hyb').style.zIndex = 250; map.getPane('hyb').style.pointerEvents = 'none';
+  map.createPane('objs').style.zIndex = 410;
+  map.createPane('eds').style.zIndex = 430;
+  map.createPane('marks').style.zIndex = 620;
+  map.createPane('handles').style.zIndex = 650;
+  rObj = L.canvas({ pane: 'objs', padding: 0.3, tolerance: 6 });
+  rEd = rObj;                     // один холст для чертежа и правок: у Leaflet верхний холст закрывает щелчки нижнему
+}
+function makeBases() {
+  sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 24, maxNativeZoom: 19, attribution: 'Tiles © Esri — Esri, Maxar, Earthstar Geographics' });
+  // схема — как в приложении (палитра «Смесь»), упрощённо: город + здания и вода топосъёмки
+  const r = L.canvas({ pane: 'scheme', padding: 0.5 });
+  const BP = { resid: '#ebeae6', grass: '#c9e6a6', wood: '#a9cf8a', park: '#cfe9b5', water: '#9fd0e6', bld: '#e1dbd2', bldL: '#c3b8aa', road: '#ffffff', casing: '#cfcac0', foot: '#c98c5a' };
+  const fill = (c, l) => ({ renderer: r, stroke: !!l, color: l || c, weight: l ? 0.6 : 0, fillColor: c, fillOpacity: 1, interactive: false });
+  schemeG = L.layerGroup();
+  const A = { resid: fill(BP.resid), grass: fill(BP.grass), park: fill(BP.park), wood: fill(BP.wood), water: fill(BP.water), pool: fill(BP.water), bld: fill(BP.bld, BP.bldL), play: fill('#e6f3dd'), pitch: fill('#cfe6d6'), parking: fill('#efefed') };
+  BASE.features.filter(f => f.t === 'p' && A[f.c]).forEach(f => L.polygon(f.g, A[f.c]).addTo(schemeG));
+  const W = { primary: 9, secondary: 8, tertiary: 7, residential: 5, service: 3, pedestrian: 5, unclassified: 5, living_street: 4.5 };
+  BASE.features.filter(f => f.t === 'l' && f.c.startsWith('road-')).forEach(f => { const w = W[f.c.slice(5)] || 4; L.polyline(f.g, { renderer: r, color: BP.casing, weight: w + 1.6, interactive: false }).addTo(schemeG); L.polyline(f.g, { renderer: r, color: BP.road, weight: w, interactive: false }).addTo(schemeG); });
+  BASE.features.filter(f => f.t === 'l' && (f.c === 'foot' || f.c === 'steps')).forEach(f => L.polyline(f.g, { renderer: r, color: BP.foot, weight: 1.4, dashArray: '4 3', interactive: false }).addTo(schemeG));
+  TOPO.features.filter(f => f.c === 'twater' || f.c === 'tbld').forEach(f => L.polygon(f.g, f.c === 'twater' ? fill(BP.water, '#6fb0cf') : fill(BP.bld, BP.bldL)).addTo(schemeG));
+  // гибрид — снимок + светлые контуры
+  const rh = L.canvas({ pane: 'hyb', padding: 0.5 }); hybG = L.layerGroup();
+  TOPO.features.filter(f => f.c === 'tbld').forEach(f => L.polygon(f.g, { renderer: rh, color: '#fff', weight: 1.4, fill: false, interactive: false }).addTo(hybG));
+  TOPO.features.filter(f => f.c === 'tfence').forEach(f => L.polyline(f.g, { renderer: rh, color: '#f2f2e6', weight: 1.1, opacity: .8, interactive: false }).addTo(hybG));
+  // «Вид сверху» — плитки текущей сборки
+  const dir = '../' + D.settings.topView;
+  getJSON(dir + '/index.json').then(ix => {
+    const have = new Set(ix.tiles), E = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    const TL = L.TileLayer.extend({ getTileUrl(c) { const k = c.z + '/' + c.x + '/' + c.y; return have.has(k) ? dir + '/' + k + '.webp' : E; } });
+    top = new TL('', { minZoom: 15, maxZoom: 24, minNativeZoom: ix.minZoom, maxNativeZoom: ix.maxZoom, bounds: L.latLngBounds(ix.bounds), errorTileUrl: E, attribution: '© участники OpenStreetMap' });
+    applyBase();
+  }).catch(() => hint('«Вид сверху» не загрузился — выберите другую подложку'));
+}
+function applyBase() {
+  if (!map) return;
+  [sat, top].forEach(l => l && map.hasLayer(l) && map.removeLayer(l));
+  [schemeG, hybG].forEach(g => g && map.hasLayer(g) && map.removeLayer(g));
+  const b = UI.base;
+  if (b === 'top') { schemeG.addTo(map); if (top) top.addTo(map); }
+  if (b === 'scheme') schemeG.addTo(map);
+  if (b === 'sat' || b === 'hyb') sat.addTo(map);
+  if (b === 'hyb') hybG.addTo(map);
+  const lay = b === 'top' ? top : (b === 'sat' || b === 'hyb') ? sat : null;
+  if (lay) lay.setOpacity(UI.baseOp);
+  map.getPane('scheme').style.opacity = b === 'scheme' ? UI.baseOp : 1;
+  updateObjVis(); restyleObjects();
+}
+function renderMapbar() {
+  $('#mapbar').innerHTML =
+    `<div class="row"><span class="seg" id="baseSeg">${BASES.map(([k, n], i) => `<button data-base="${k}" aria-pressed="${UI.base === k}" title="Клавиша ${i + 1}">${n}</button>`).join('')}</span></div>` +
+    `<div class="row"><label>Подложка <input type="range" id="baseOp" min="0.2" max="1" step="0.05" value="${UI.baseOp}"></label></div>` +
+    `<div class="row"><label><input type="checkbox" id="drawOn" ${UI.draw ? 'checked' : ''}> Чертёж (5)</label><input type="range" id="drawOp" min="0.2" max="1" step="0.05" value="${UI.drawOp}"></div>`;
+  $('#baseSeg').onclick = e => { const b = e.target.closest('[data-base]'); if (b) { UI.base = b.dataset.base; saveUI(); renderMapbar(); applyBase(); } };
+  $('#baseOp').oninput = e => { UI.baseOp = +e.target.value; saveUI(); applyBase(); };
+  $('#drawOp').oninput = e => { UI.drawOp = +e.target.value; saveUI(); applyBase(); };
+  $('#drawOn').onchange = e => { UI.draw = e.target.checked; saveUI(); applyBase(); };
+}
+
+/* ---- объекты чертежа (их можно выбрать, править, убрать) ---- */
+function objStyle(o) {
+  const light = UI.base === 'sat' || UI.base === 'hyb';
+  const e = editFor(o.kind, o.id), rm = removed(o.id);
+  const p = (e && e.props) || {};
+  if (o.kind === 'building') {
+    const demo = p.state === 'demolished' || p.state === 'notbuilding';
+    const c = p.roof && p.roof.color;
+    return { color: rm || demo ? '#D32F2F' : light ? '#fff' : '#333', weight: rm || demo ? 2 : 1, dashArray: rm || demo ? '5 4' : null, fillColor: c || '#000', fillOpacity: c ? 0.85 : 0.02 };
+  }
+  if (o.kind === 'fence') return { color: rm ? '#D32F2F' : p.type ? FTYPE_C[p.type] : light ? '#f2f2e6' : '#3d4a33', weight: rm ? 2.5 : 1.6, dashArray: rm ? '5 4' : null, opacity: 1 };
+  if (o.kind === 'tree') return { color: rm ? '#D32F2F' : light ? '#cfe8b8' : '#2f6b2a', weight: rm ? 2 : 1, fillColor: '#3f8a35', fillOpacity: rm ? 0 : 0.25, dashArray: rm ? '3 3' : null };
+  if (o.kind === 'water') return { color: rm ? '#D32F2F' : '#2b7fb0', weight: rm ? 2 : 1.2, fillColor: '#6fb0cf', fillOpacity: 0.15, dashArray: rm ? '5 4' : null };
+  if (o.kind === 'path') return { color: rm ? '#D32F2F' : p.service ? '#6E6E6E' : '#d2832b', weight: 3.5, opacity: 0.9, dashArray: rm || p.service ? '6 5' : null };
+  return {};
+}
+function makeObjects() {
+  const add = (kind, id, layer, geomType, group) => {
+    const o = { kind, id, layer, geomType, group };
+    layer._zo = o; objIndex[id] = o; layer.addTo(objG[group]);
+    layer.on('click', ev => onObjClick(o, ev));
+  };
+  ['bld', 'fence', 'tree', 'water', 'path'].forEach(g => { objG[g] = L.layerGroup().addTo(map); });
+  LY.water.forEach(w => add('water', w.id, L.polygon(w.g, { renderer: rObj }), 'poly', 'water'));
+  LY.buildings.forEach(b => add('building', b.id, L.polygon(b.g, { renderer: rObj }), 'poly', 'bld'));
+  LY.fences.forEach(f => add('fence', f.id, L.polyline(f.g, { renderer: rObj }), 'line', 'fence'));
+  D.paths.forEach(p => add('path', p.id, L.polyline(p.coords, { renderer: rObj }), 'line', 'path'));
+  LY.trees.forEach(t => add('tree', t.id, L.circle(t.c, { renderer: rObj, radius: 2.6 }), 'point', 'tree'));
+  map.on('zoomend', updateObjVis); updateObjVis();
+}
+function updateObjVis() {
+  const z = map.getZoom();
+  const dr = UI.draw;
+  const vis = { bld: dr && UI.show.bld && z >= 16, fence: dr && UI.show.fence && z >= 17, tree: dr && UI.show.tree && z >= 18, water: dr && UI.show.water && z >= 16, path: dr && UI.show.path && z >= 16 };
+  Object.keys(objG).forEach(g => { const on = vis[g]; if (on && !map.hasLayer(objG[g])) objG[g].addTo(map); if (!on && map.hasLayer(objG[g])) map.removeLayer(objG[g]); });
+  Object.values(placeMarkers).forEach(m => { const on = UI.show.place; if (on && !map.hasLayer(m)) m.addTo(map); if (!on && map.hasLayer(m)) map.removeLayer(m); });
+}
+function restyleObjects() {
+  Object.values(objIndex).forEach(o => {
+    const e = editFor(o.kind, o.id);
+    if (o.geomType === 'point') o.layer.setLatLng((e && e.geom && e.geom[0]) || LY.trees.find(t => t.id === o.id).c);
+    else if (e && e.geom) o.layer.setLatLngs(e.geom); else o.layer.setLatLngs(origGeom(o));
+    const st = objStyle(o), k = UI.drawOp;       // прозрачность чертежа — ползунком
+    st.opacity = (st.opacity == null ? 1 : st.opacity) * k; if (st.fillOpacity != null) st.fillOpacity *= k;
+    o.layer.setStyle(st);
+    if (o.kind === 'tree') { const s = (e && e.props && e.props.size) || 'm'; o.layer.setRadius({ s: 1.8, m: 2.6, l: 4 }[s]); }
+  });
+}
+function origGeom(o) {
+  if (o.kind === 'building') return LY.buildings.find(b => b.id === o.id).g;
+  if (o.kind === 'fence') return LY.fences.find(b => b.id === o.id).g;
+  if (o.kind === 'water') return LY.water.find(b => b.id === o.id).g;
+  if (o.kind === 'path') return D.paths.find(b => b.id === o.id).coords;
+  return null;
+}
+const removed = target => edits.some(e => e.kind === 'remove' && e.target === target);
+
+/* ---- места ---- */
+const placeTitle = p => (p.title && p.title.ru) || (p.id.startsWith('winter-') ? 'Зимний вольер' : p.id);
+const placeCat = p => p.kind === 'service' ? 'service' : p.kind === 'outside' ? 'outside' : p.cat === 'food' ? 'food' : p.kind === 'animal' ? 'animal' : 'infra';
+/* 001a: иконки — как в приложении (app.js: markerSvg, iconOf, iconColor) */
+const COLORS = { animal: '#4E8C12', infra: '#2E5A0A', food: '#C4920A', service: '#6E6E6E', ghost: '#8A8A8A' };
+const CLASS_COLORS = { 1: '#A70E13', 2: '#B44B15', 3: '#C16E02', 4: '#0082B7', 5: '#5C9330', 6: '#008F91' };
+const classColor = icon => { const m = /^s-(\d)-/.exec(icon || ''); return m ? CLASS_COLORS[m[1]] || null : null; };
+const placeById = id => D.places.find(x => x.id === id);
+function iconOf(p) { if (!p.winterFor) return p.icon; const h = placeById(p.winterFor[0]); return (h && h.icon) || p.icon; }
+function iconColor(p) {
+  if (p.kind === 'service') return COLORS.service;
+  if (p.winterFor) return COLORS.ghost;
+  if (p.cat === 'food') return COLORS.food;
+  if (p.kind !== 'animal') return COLORS.infra;
+  return classColor(iconOf(p)) || COLORS.animal;
+}
+function markerSvg(iconId, color, pending) {
+  const ph = D.icons[iconId] && D.icons[iconId].placeholder ? '<circle cx="22" cy="22" r="20.6" fill="none" stroke="#FF00FF" stroke-width="1.2"/>' : '';
+  const pend = pending ? '<circle cx="22" cy="22" r="20.6" fill="none" stroke="#FF00FF" stroke-width="1.8" stroke-dasharray="3.2 2.6"/>' : '';
+  return `<svg viewBox="0 0 44 44" aria-hidden="true">${ph}${pend}<circle cx="22" cy="22" r="17" fill="${color}" stroke="#fff" stroke-width="3"/>` +
+    `<svg x="11" y="11" width="22" height="22" color="#fff"><use href="#${iconId}"/></svg></svg>`;
+}
+const zIcon = (cls, html) => L.divIcon({ className: 'zmk ' + cls, html, iconSize: [36, 36], iconAnchor: [18, 18] });
+function makePlaces() {
+  D.places.forEach(p => {
+    const cls = (p.winterFor ? 'ghost ' : '') + (p.staffOnly ? 'staff' : '');
+    const m = L.marker([p.lat, p.lng], { pane: 'marks', draggable: false, keyboard: false, icon: zIcon(cls, markerSvg(iconOf(p), iconColor(p))) });
+    m._cls = cls;
+    m.bindTooltip(placeTitle(p), { className: 'plbl', direction: 'top', offset: [0, -16] });
+    m._pid = p.id; m.addTo(map); placeMarkers[p.id] = m;
+    m.on('click', ev => onPlaceClick(p.id, ev));
+    m.on('dragend', () => { const ll = m.getLatLng(); commit(() => upsert('place', p.id, { op: 'move', geom: [rll(ll)] }), 'место «' + placeTitle(p) + '» перенесено'); });
+  });
+}
+function placePos(id) { const e = editFor('place', id); if (e && e.geom) return e.geom[0]; const p = D.places.find(x => x.id === id); return p ? [p.lat, p.lng] : null; }
+function zoneOfPlace(id) { const p = D.places.find(x => x.id === id); if (p) return p.zone || p.id; const e = findEdit(id); return e ? e.id : id; }
+const zoneTitle = z => { const p = D.places.find(x => x.zone === z) || D.places.find(x => x.id === z); if (p) return placeTitle(p); const e = findEdit(z); return e ? (e.props.name || 'Новое место') : z; };
+
+/* ================= рисование и прилипание ================= */
+function lineCandidates() {
+  const out = [], b = map.getBounds().pad(0.2);
+  const push = (g, closed, ref) => { if (g && g.length > 1) out.push({ g, closed, ref }); };
+  Object.values(objIndex).forEach(o => {
+    if (o.geomType === 'point' || !map.hasLayer(objG[o.group])) return;
+    if (!b.intersects(o.layer.getBounds())) return;
+    push(o.layer.getLatLngs().flat ? flatLL(o.layer.getLatLngs()) : [], o.geomType === 'poly', o.id);
+  });
+  edits.forEach(e => { if (e.geom && e.geom.length > 1 && ['path', 'plaza', 'fence', 'building', 'water', 'boundary'].includes(e.kind) && !e.target) push(e.geom.map(c => L.latLng(c)), ['plaza', 'building', 'water'].includes(e.kind), e.id); });
+  push(boundaryGeom().map(c => L.latLng(c)), true, 'boundary');
+  return out;
+}
+function flatLL(a) { while (Array.isArray(a[0])) a = a[0]; return a; }
+function snap(ll, onlyLines) {
+  if (!snapOn) return { ll, hit: null };
+  const p = map.latLngToContainerPoint(ll); let best = null, bd = 12;
+  const C = lineCandidates();
+  if (!onlyLines) C.forEach(c => c.g.forEach(v => { const q = map.latLngToContainerPoint(v), d = q.distanceTo(p); if (d < bd) { bd = d; best = { ll: L.latLng(v), hit: c.ref, vertex: true }; } }));
+  if (draft && draft.pts.length > 2 && !onlyLines) { const q = map.latLngToContainerPoint(L.latLng(draft.pts[0])); if (q.distanceTo(p) < 12) return { ll: L.latLng(draft.pts[0]), hit: 'start', close: true }; }
+  if (best) return best;
+  bd = 9;
+  C.forEach(c => { const g = c.closed ? c.g.concat([c.g[0]]) : c.g; for (let i = 1; i < g.length; i++) {
+    const a = map.latLngToContainerPoint(g[i - 1]), z = map.latLngToContainerPoint(g[i]);
+    const q = L.LineUtil.closestPointOnSegment(p, a, z), d = q.distanceTo(p);
+    if (d < bd) { bd = d; best = { ll: map.containerPointToLatLng(q), hit: c.ref }; }
+  } });
+  return best || { ll, hit: null };
+}
+const DRAW = { path: 'line', fence: 'line', plaza: 'poly', building: 'poly', water: 'poly' };
+function startDraft(kind) { draft = { kind, pts: [] }; document.body.classList.add('drawing'); map.doubleClickZoom.disable(); drawDraft(); hint(drawHint()); }
+function drawHint() {
+  const n = draft.pts.length, poly = DRAW[draft.kind] === 'poly';
+  return `${KIND[draft.kind]}: щёлкайте точки (${n}). ${poly ? 'Замкнуть — щелчок по первой точке, ' : ''}двойной щелчок или Enter — готово · Backspace — убрать точку · Esc — отмена · S — магнит ${snapOn ? 'вкл' : 'выкл'}`;
+}
+function addDraftPt(ll) {
+  const s = snap(ll); draft.pts.push(rll(s.ll));
+  if (s.close) { draft.pts.pop(); finishDraft(); return; }
+  drawDraft(); hint(drawHint());
+}
+let draftLayer = null;
+function drawDraft() {
+  if (draftLayer) { map.removeLayer(draftLayer); draftLayer = null; }
+  if (!draft) return;
+  draftLayer = L.layerGroup().addTo(map);
+  if (draft.pts.length > 1) L.polyline(DRAW[draft.kind] === 'poly' && draft.pts.length > 2 ? draft.pts.concat([draft.pts[0]]) : draft.pts, { pane: 'handles', color: '#e0218a', weight: 3, dashArray: '6 5', interactive: false }).addTo(draftLayer);
+  draft.pts.forEach((c, i) => L.circleMarker(c, { pane: 'handles', radius: i ? 4 : 6, color: '#e0218a', fillColor: '#fff', fillOpacity: 1, weight: 2, interactive: false }).addTo(draftLayer));
+}
+function finishDraft() {
+  if (!draft) return;
+  const poly = DRAW[draft.kind] === 'poly', n = draft.pts.length;
+  if (n < (poly ? 3 : 2)) { hint(`Нужно хотя бы ${poly ? 3 : 2} точки`); return; }
+  const k = draft.kind, g = draft.pts.slice();
+  const props = { path: { service: false }, fence: { type: 'enclosure' }, plaza: { surface: 'asphalt' }, building: { state: 'ok', roof: { shape: 'flat', ridge: 0, color: '#969692', material: 'membrane' }, floors: 1 }, water: {} }[k];
+  const id = newId();
+  cancelDraft();
+  commit(() => edits.push({ id, kind: k, op: 'new', geom: g, props, t: Date.now() }), 'новая ' + KIND[k].toLowerCase());
+  select({ edit: id });
+}
+function cancelDraft() { draft = null; drawDraft(); document.body.classList.remove('drawing'); map.doubleClickZoom.enable(); }
+function upsert(kind, target, patch) {
+  let e = editFor(kind, target);
+  if (!e) { e = { id: newId(), kind, target, op: patch.op || 'edit', props: {}, t: Date.now() }; edits.push(e); }
+  if (patch.geom) e.geom = patch.geom;
+  if (patch.props) e.props = Object.assign({}, e.props, patch.props);
+  if (patch.op) e.op = patch.op;
+  e.t = Date.now();
+  return e;
+}
+
+/* ================= правка узлов (001a: несколько узлов) =================
+   щелчок — выбрать узел; Ctrl/⌘+щелчок (или «Выбирать несколько» на телефоне) — добавить/убрать; Shift+рамка — выбрать рамкой;
+   тянуть выбранный узел — двигаются все выбранные; Del — удалить выбранные */
+function geomOf(s) {
+  if (!s) return null;
+  if (s.edit) { const e = findEdit(s.edit); return e && e.kind !== 'legacy' ? e.geom : null; }
+  if (s.obj === 'boundary') return boundaryGeom();
+  const o = objIndex[s.obj]; if (!o || o.geomType === 'point') return null;
+  const e = editFor(o.kind, o.id); return (e && e.geom) || origGeom(o);
+}
+function boundaryGeom() { const e = editFor('boundary', 'boundary'); return (e && e.geom) || D.meta.boundary; }
+function isClosed(s) {
+  if (s.obj === 'boundary') return true;
+  if (s.edit) { const e = findEdit(s.edit); return ['plaza', 'building', 'water'].includes(e.kind); }
+  return objIndex[s.obj].geomType === 'poly';
+}
+const selfRef = s => s.edit || s.obj;
+function openNodes(s) {
+  closeNodes(); const g = geomOf(s); if (!g) return;
+  nodeEdit = { s, g: g.map(c => c.slice()), sel: new Set(), multi: false, mk: [], line: null }; drawNodes();
+  hint('Узлы: тяните кружок · Ctrl+щелчок — несколько · Shift+рамка — выбрать рамкой · выбранные тянутся вместе · Del — удалить выбранные · кружок посередине — новый узел · Esc — закончить');
+}
+function closeNodes() { nodeEdit = null; xf = null; hLayer && hLayer.clearLayers(); }
+function fmtDist(a, b) { const p = toM(a), q = toM(b), d = Math.hypot(p[0] - q[0], p[1] - q[1]); return d < 1 ? Math.round(d * 100) + ' см' : d.toFixed(d < 10 ? 2 : 1).replace('.', ',') + ' м'; }
+let dragLbl = null;
+function showLbl(ll, txt) { if (!dragLbl) dragLbl = L.tooltip({ permanent: true, className: 'dlbl', direction: 'right', offset: [14, 0] }); dragLbl.setLatLng(ll).setContent(txt); if (!map.hasLayer(dragLbl)) dragLbl.addTo(map); }
+function hideLbl() { if (dragLbl && map.hasLayer(dragLbl)) map.removeLayer(dragLbl); }
+function drawNodes() {
+  hLayer.clearLayers(); if (!nodeEdit) return;
+  const ne = nodeEdit, g = ne.g, closed = isClosed(ne.s);
+  ne.line = L.polyline(closed ? g.concat([g[0]]) : g, { pane: 'handles', color: '#e0218a', weight: 2, interactive: false }).addTo(hLayer);
+  const mk = (ll, cls, on) => { const m = L.marker(ll, { pane: 'handles', draggable: true, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="vx ${cls}"></div>` }) }); on(m); return m.addTo(hLayer); };
+  ne.mk = [];
+  g.forEach((c, i) => { ne.mk[i] = mk(c, ne.sel.has(i) ? 'sel' : '', m => {
+    let start = null;
+    m.on('dragstart', () => { if (!ne.sel.has(i)) { ne.sel = new Set([i]); } start = { ll: g[i].slice(), all: [...ne.sel].map(j => [j, g[j].slice()]) }; });
+    m.on('drag', ev => { const dl = ev.latlng.lat - start.ll[0], dg = ev.latlng.lng - start.ll[1];
+      start.all.forEach(([j, o]) => { g[j] = [r7(o[0] + dl), r7(o[1] + dg)]; if (j !== i) ne.mk[j].setLatLng(g[j]); });
+      ne.line.setLatLngs(closed ? g.concat([g[0]]) : g);
+      showLbl(ev.latlng, (start.all.length > 1 ? start.all.length + ' узл. · ' : '') + fmtDist(start.ll, [ev.latlng.lat, ev.latlng.lng])); });
+    m.on('dragend', () => { hideLbl();
+      if (start.all.length === 1) { const s2 = snap(m.getLatLng()); g[i] = rll(s2.ll); }
+      saveNodes(); });
+    m.on('click', ev => { const add = ne.multi || (ev.originalEvent && (ev.originalEvent.ctrlKey || ev.originalEvent.metaKey));
+      if (add) { ne.sel.has(i) ? ne.sel.delete(i) : ne.sel.add(i); } else ne.sel = new Set([i]);
+      drawNodes(); renderProps(); });
+    m.on('contextmenu', () => { if (!ne.sel.has(i)) ne.sel = new Set([i]); delNodes(); });
+  }); });
+  const n = closed ? g.length : g.length - 1;
+  for (let i = 0; i < n; i++) {
+    const a = g[i], b = g[(i + 1) % g.length], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    mk(mid, 'mid', m => m.on('dragend', () => { g.splice(i + 1, 0, rll(m.getLatLng())); ne.sel = new Set([i + 1]); saveNodes(); }));
+  }
+}
+function delNodes() {
+  const ne = nodeEdit; if (!ne || !ne.sel.size) return;
+  const min = isClosed(ne.s) ? 3 : 2;
+  if (ne.g.length - ne.sel.size < min) { hint('Столько узлов удалить нельзя: останется меньше ' + min + ' — удалите объект целиком'); return; }
+  ne.g = ne.g.filter((c, i) => !ne.sel.has(i)); const k = ne.sel.size; ne.sel = new Set(); saveNodes(); hint('Удалено узлов: ' + k);
+}
+const delNode = i => { if (nodeEdit) { nodeEdit.sel = new Set([i]); delNodes(); } };
+function saveGeom(s, g, label, extra) {
+  commit(() => {
+    if (s.edit) { const e = findEdit(s.edit); e.geom = g; if (extra) e.props = Object.assign({}, e.props, extra); }
+    else if (s.obj === 'boundary') upsert('boundary', 'boundary', { op: 'edit', geom: g });
+    else if (s.place) upsert('place', s.place, { op: 'move', geom: g });
+    else { const o = objIndex[s.obj]; upsert(o.kind, o.id, { op: 'edit', geom: g, props: extra }); }
+  }, label);
+}
+function saveNodes() {
+  const ne = nodeEdit; saveGeom(ne.s, ne.g.map(c => c.slice()), 'узлы');
+  nodeEdit = ne; drawNodes();
+}
+/* рамка выбора узлов: Shift + тянуть по карте (карта при этом не двигается) */
+function bindBoxSelect() {
+  const box = document.createElement('div'); box.style.cssText = 'position:absolute;z-index:900;border:1.5px dashed #e0218a;background:rgba(224,33,138,.08);pointer-events:none;display:none';
+  const cont = map.getContainer(); cont.appendChild(box);
+  let p0 = null, add = false;
+  cont.addEventListener('mousedown', ev => {
+    if (!ev.shiftKey || !nodeEdit || ev.button !== 0) return;
+    ev.stopPropagation(); ev.preventDefault();
+    const r = cont.getBoundingClientRect(); p0 = L.point(ev.clientX - r.left, ev.clientY - r.top); add = ev.ctrlKey || ev.metaKey;
+    Object.assign(box.style, { left: p0.x + 'px', top: p0.y + 'px', width: 0, height: 0, display: 'block' });
+  }, true);
+  cont.addEventListener('click', ev => { if (Date.now() - lastBoxUp < 400) { ev.stopPropagation(); ev.preventDefault(); } }, true);   // щелчок в конце рамки — не выбирать объект под курсором
+  document.addEventListener('mousemove', ev => { if (!p0) return; const r = cont.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    Object.assign(box.style, { left: Math.min(x, p0.x) + 'px', top: Math.min(y, p0.y) + 'px', width: Math.abs(x - p0.x) + 'px', height: Math.abs(y - p0.y) + 'px' }); });
+  document.addEventListener('mouseup', ev => { if (!p0) return; const r = cont.getBoundingClientRect(), p1 = L.point(ev.clientX - r.left, ev.clientY - r.top);
+    const b = L.bounds(p0, p1); p0 = null; box.style.display = 'none'; if (!nodeEdit) return;
+    const S = add ? new Set(nodeEdit.sel) : new Set();
+    nodeEdit.g.forEach((c, i) => { if (b.contains(map.latLngToContainerPoint(c))) S.add(i); });
+    nodeEdit.sel = S; drawNodes(); renderProps(); hint('Выбрано узлов: ' + S.size + ' — тяните любой из них, Del — удалить');
+    lastBoxUp = Date.now(); });
+}
+let lastBoxUp = 0;
+window.__selectNodesInBox = (a, b) => { if (!nodeEdit) return 0; const bb = L.latLngBounds(a, b); nodeEdit.sel = new Set(); nodeEdit.g.forEach((c, i) => { if (bb.contains(c)) nodeEdit.sel.add(i); }); drawNodes(); renderProps(); return nodeEdit.sel.size; };
+
+/* ================= сдвинуть и повернуть объект целиком (001a) ================= */
+function pointSel(s) {
+  if (s.place) return true;
+  if (s.edit) { const e = findEdit(s.edit); return e && e.geom && e.geom.length === 1; }
+  const o = objIndex[s.obj]; return o && o.geomType === 'point';
+}
+function curPointPos(s) {
+  if (s.place) return placePos(s.place);
+  if (s.edit) return findEdit(s.edit).geom[0];
+  const o = objIndex[s.obj], ll = o.layer.getLatLng(); return [ll.lat, ll.lng];
+}
+const centroid = g => { const P = g.map(toM); return P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0]); };
+function openXf(s) {
+  closeNodes();
+  if (pointSel(s)) { xf = { s, point: true, g0: [curPointPos(s)] }; }
+  else { const g = geomOf(s); if (!g) return; xf = { s, point: false, g0: g.map(c => c.slice()), ang: 0 }; }
+  xf.g = xf.g0.map(c => c.slice()); drawXf();
+  hint(xf.point ? 'Сдвинуть: тяните розовую ручку ✥ · Esc — закончить' : 'Сдвинуть: тяните ✥ (углы прилипают к соседним линиям, магнит S) · Повернуть: тяните ↻ вокруг центра, с Shift — шаг 15°, или кнопки ±1° · Esc — закончить');
+}
+function xfRotate(g, deg) {
+  const c = centroid(g), a = deg * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+  return g.map(ll => { const p = toM(ll), x = p[0] - c[0], y = p[1] - c[1]; return toLL([c[0] + x * ca - y * sa, c[1] + x * sa + y * ca]); });
+}
+function xfOutline() { const closed = isClosed(xf.s); return closed ? xf.g.concat([xf.g[0]]) : xf.g; }
+function drawXf() {
+  hLayer.clearLayers(); if (!xf) return;
+  const mkH = (ll, cls, txt) => L.marker(ll, { pane: 'handles', draggable: true, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="th ${cls}">${txt}</div>` }) }).addTo(hLayer);
+  if (xf.point) {
+    const h = mkH(xf.g[0], '', '✥'); let st = null;
+    h.on('dragstart', () => { st = xf.g[0].slice(); });
+    h.on('drag', ev => showLbl(ev.latlng, fmtDist(st, [ev.latlng.lat, ev.latlng.lng])));
+    h.on('dragend', () => { hideLbl(); commitPointMove(h.getLatLng()); });
+    return;
+  }
+  const line = L.polyline(xfOutline(), { pane: 'handles', color: '#e0218a', weight: 2.5, dashArray: '6 4', interactive: false }).addTo(hLayer);
+  const cM = toLL(centroid(xf.g));
+  const mv = mkH(cM, '', '✥');
+  const rotPos = () => { const c = centroid(xf.g), P = xf.g.map(toM), r = Math.max(...P.map(p => Math.hypot(p[0] - c[0], p[1] - c[1]))); return toLL([c[0], c[1] + r + 3 / Math.pow(2, Math.max(0, map.getZoom() - 19))]); };
+  const rt = mkH(rotPos(), 'rot', '↻');
+  let st = null;
+  mv.on('dragstart', () => { st = { c: cM.slice(), g: xf.g.map(c => c.slice()) }; });
+  mv.on('drag', ev => { const dl = ev.latlng.lat - st.c[0], dg = ev.latlng.lng - st.c[1]; xf.g = st.g.map(c => [r7(c[0] + dl), r7(c[1] + dg)]); line.setLatLngs(xfOutline()); rt.setLatLng(rotPos());
+    showLbl(ev.latlng, fmtDist(st.c, [ev.latlng.lat, ev.latlng.lng])); });
+  mv.on('dragend', () => { hideLbl(); xf.g = snapWhole(xf.g); commitXf('сдвинуто'); });
+  let rs = null;
+  rt.on('dragstart', () => { const c = centroid(xf.g), p = toM(rt.getLatLng() ? [rt.getLatLng().lat, rt.getLatLng().lng] : cM); rs = { g: xf.g.map(c => c.slice()), a0: Math.atan2(p[1] - c[1], p[0] - c[0]), c, ang: xf.ang || 0 }; });
+  rt.on('drag', ev => { const p = toM([ev.latlng.lat, ev.latlng.lng]); let d = (Math.atan2(p[1] - rs.c[1], p[0] - rs.c[0]) - rs.a0) * 180 / Math.PI;
+    if (ev.originalEvent && ev.originalEvent.shiftKey) d = Math.round(d / 15) * 15; else d = Math.round(d * 2) / 2;
+    xf.g = xfRotate(rs.g, d); xf.ang = rs.ang + d; line.setLatLngs(xfOutline()); showLbl(ev.latlng, (d > 0 ? '+' : '') + String(d).replace('.', ',') + '°'); });
+  rt.on('dragend', () => { hideLbl(); commitXf('повёрнуто'); });
+}
+/* магнит при сдвиге: ближайший угол объекта, попавший на чужую линию или узел, прилипает к ней — весь объект сдвигается на эту поправку */
+function snapWhole(g) {
+  if (!snapOn) return g;
+  const me = selfRef(xf.s); let best = null;
+  g.forEach(v => { const ll = L.latLng(v), s2 = snap(ll); if (!s2.hit || s2.hit === me || s2.hit === 'start') return;
+    const d = map.latLngToContainerPoint(ll).distanceTo(map.latLngToContainerPoint(s2.ll)); if (d > 0.01 && (!best || d < best.d)) best = { d, dl: s2.ll.lat - v[0], dg: s2.ll.lng - v[1] }; });
+  if (!best) return g;
+  hint('Прилипло к соседней линии'); return g.map(c => [r7(c[0] + best.dl), r7(c[1] + best.dg)]);
+}
+function roofAfterRotate(s, deg) {
+  const k = s.edit ? findEdit(s.edit).kind : s.obj && objIndex[s.obj] && objIndex[s.obj].kind;
+  if (k !== 'building' || !deg) return null;
+  const e = s.edit ? findEdit(s.edit) : editFor('building', s.obj), r = e && e.props && e.props.roof;
+  if (!r || r.ridge == null || r.autoRidge) return null;             // конёк «по длинной стороне» и так поворачивается с контуром
+  return { roof: Object.assign({}, r, { ridge: (((Math.round(r.ridge + deg)) % 180) + 180) % 180 }) };
+}
+function commitXf(label, deg) {
+  const s = xf.s, g = xf.g.map(c => c.slice()), ang = deg != null ? deg : (xf.ang || 0);
+  saveGeom(s, g, label, roofAfterRotate(s, ang));
+  xf = { s, point: false, g0: g, g: g.map(c => c.slice()), ang: 0 }; drawXf();
+}
+function xfStep(deg) { if (!xf || xf.point) return; xf.g = xfRotate(xf.g, deg); commitXf('повёрнуто на ' + (deg > 0 ? '+' : '') + deg + '°', deg); }
+function commitPointMove(ll) {
+  const s = xf.s; let pos = rll(ll), extra = null;
+  if (s.edit) { const e = findEdit(s.edit);
+    if (e.kind === 'gate') { const s2 = snap(L.latLng(pos), false); pos = rll(s2.ll); extra = { on: s2.hit || null }; if (!s2.hit) hint('Ворота не на линии — поставьте ближе к ограде или дорожке'); } }
+  saveGeom(s, [pos], 'перенесено', extra);
+  xf = { s, point: true, g0: [pos], g: [pos] }; drawXf();
+}
+
+/* ================= щелчки ================= */
+let lastClick = { t: 0, ids: [], i: 0 };
+function onObjClick(o, ev) {
+  L.DomEvent.stopPropagation(ev);
+  if (draft) { addDraftPt(ev.latlng); return; }
+  if (tool === 'remove') { toggleRemove(o.kind, o.id); return; }
+  if (tool === 'gate' || tool === 'umbrella' || tool === 'tree' || tool === 'note') { pointTool(ev.latlng); return; }
+  if (tool === 'place') { newPlace(ev.latlng); return; }
+  if (tool === 'animal' || tool === 'boundary') return;
+  // дорожка, ограда, площадка — щелчок всегда рисует (можно начинать от существующей линии); здание и вода — щелчок по своему выбирает
+  if (['path', 'fence', 'plaza'].includes(tool) || (DRAW[tool] && tool !== o.kind)) { mapClick(ev); return; }
+  // объекты рядом: повторный щелчок по тому же месту — следующий
+  const near = objectsAt(ev.latlng);
+  const same = Date.now() - lastClick.t < 4000 && near.join() === lastClick.ids.join();
+  lastClick = { t: Date.now(), ids: near, i: same ? (lastClick.i + 1) % near.length : 0 };
+  const id = near.length ? near[lastClick.i] : o.id;
+  select({ obj: id });
+  if (near.length > 1) hint(`Под щелчком ${near.length} объекта — щёлкните ещё раз, чтобы выбрать следующий`);
+}
+function objectsAt(ll) {
+  const p = map.latLngToContainerPoint(ll), out = [];
+  Object.values(objIndex).forEach(o => {
+    if (!map.hasLayer(objG[o.group])) return;
+    if (o.geomType === 'point') { if (map.latLngToContainerPoint(o.layer.getLatLng()).distanceTo(p) < 10) out.push(o.id); return; }
+    const g = flatLL(o.layer.getLatLngs()); if (!o.layer.getBounds().pad(0.3).contains(ll) && o.geomType === 'line') return;
+    let d = 1e9; const gg = o.geomType === 'poly' ? g.concat([g[0]]) : g;
+    for (let i = 1; i < gg.length; i++) d = Math.min(d, L.LineUtil.pointToSegmentDistance(p, map.latLngToContainerPoint(gg[i - 1]), map.latLngToContainerPoint(gg[i])));
+    if (d < 7 || (o.geomType === 'poly' && o.layer.getBounds().contains(ll) && pointInPoly(ll, g))) out.push(o.id);
+  });
+  const rank = id => ({ tree: 0, fence: 1, path: 2, building: 3, water: 4 })[objIndex[id].kind];
+  return out.sort((a, b) => rank(a) - rank(b));
+}
+function pointInPoly(ll, g) { let c = false; for (let i = 0, j = g.length - 1; i < g.length; j = i++) { const a = g[i], b = g[j]; if (((a.lat > ll.lat) !== (b.lat > ll.lat)) && ll.lng < (b.lng - a.lng) * (ll.lat - a.lat) / (b.lat - a.lat) + a.lng) c = !c; } return c; }
+function onEditClick(e, ev) {
+  L.DomEvent.stopPropagation(ev);
+  if (draft) { addDraftPt(ev.latlng); return; }
+  if (tool === 'remove') { commit(() => { edits = edits.filter(x => x.id !== e.id); }, 'удалено «' + KIND[e.kind] + '»'); select(null); return; }
+  if (tool === 'animal' && e.kind === 'place') { onPlaceClick(e.id, ev); return; }
+  if (['gate', 'umbrella', 'tree', 'note'].includes(tool)) { pointTool(ev.latlng); return; }
+  if (DRAW[tool] && tool !== e.kind) { mapClick(ev); return; }
+  select({ edit: e.id });
+}
+function onPlaceClick(pid, ev) {
+  if (ev) L.DomEvent.stopPropagation(ev);
+  if (draft) { addDraftPt(ev.latlng); return; }
+  if (tool === 'animal') { animalZone = zoneOfPlace(pid); showTab('props'); renderProps(); hint('Животные: ' + zoneTitle(animalZone)); return; }
+  if (['gate', 'umbrella', 'tree', 'note'].includes(tool) && ev) { pointTool(ev.latlng); return; }
+  if (DRAW[tool] && ev) { mapClick(ev); return; }
+  select({ place: pid });
+}
+function mapClick(ev) {
+  if (Date.now() - lastBoxUp < 300) return;           // щелчок после рамки — не снимать выбор
+  if (draft) { addDraftPt(ev.latlng); return; }
+  if (DRAW[tool]) { startDraft(tool); addDraftPt(ev.latlng); return; }
+  if (['gate', 'umbrella', 'tree', 'note'].includes(tool)) { pointTool(ev.latlng); return; }
+  if (tool === 'place') { newPlace(ev.latlng); return; }
+  if (nodeEdit || xf) { closeNodes(); }
+  select(null);
+}
+function pointTool(ll) {
+  const k = tool, s = k === 'gate' ? snap(ll, false) : { ll };
+  if (k === 'gate' && !s.hit) { hint('Ворота ставятся на ограду или дорожку — щёлкните ближе к линии (магнит ' + (snapOn ? 'вкл' : 'выкл') + ')'); }
+  const props = { gate: { gtype: 'gate', use: 'foot', visitors: false, on: s.hit || null }, umbrella: { d: 4, color: '#c9563c' }, tree: { size: 'm' }, note: { text: '' } }[k];
+  const id = newId();
+  commit(() => edits.push({ id, kind: k, op: 'new', geom: [rll(s.ll)], props, t: Date.now() }), 'новая точка «' + KIND[k] + '»');
+  select({ edit: id });
+  if (k === 'note') setTimeout(() => { const t = $('#noteText'); t && t.focus(); }, 50);
+}
+function newPlace(ll) {
+  const id = newId();
+  commit(() => edits.push({ id, kind: 'place', op: 'new', geom: [rll(ll)], props: { name: 'Новое место', cat: 'infra' }, t: Date.now() }), 'новое место');
+  select({ edit: id });
+}
+function toggleRemove(kind, target) {
+  const ex = edits.find(e => e.kind === 'remove' && e.target === target);
+  commit(() => { if (ex) edits = edits.filter(e => e !== ex); else edits.push({ id: newId(), kind: 'remove', op: 'remove', target, props: { of: kind }, t: Date.now() }); }, ex ? 'пометка снята' : KIND[kind] + ' — «убрать»');
+}
+
+/* ================= правки на карте ================= */
+function drawEdits() {
+  edLayer.clearLayers();
+  edits.forEach(e => {
+    let l = null;
+    const g = e.geom;
+    if (e.kind === 'remove') {
+      const o = objIndex[e.target]; if (!o) return;
+      const c = o.geomType === 'point' ? o.layer.getLatLng() : o.layer.getBounds().getCenter();
+      l = L.marker(c, { pane: 'marks', icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div class="xm">✕</div>' }) });
+      l.on('click', ev => { L.DomEvent.stopPropagation(ev); if (tool === 'remove') toggleRemove(o.kind, o.id); else select({ obj: o.id }); });
+      l.addTo(edLayer); return;
+    }
+    if (e.kind === 'legacy') { const f = e.props.feature, G = f && f.geometry, s2 = sel && sel.edit === e.id; if (!G) return;
+      const st = { renderer: rEd, color: s2 ? '#e0218a' : '#7b3fa0', weight: s2 ? 3 : 2, dashArray: '4 3', fillColor: '#7b3fa0', fillOpacity: 0.12 };
+      const c = legacyLL(f);
+      l = G.type === 'Point' ? L.circleMarker(c[0], Object.assign({}, st, { radius: 5, dashArray: null, fillOpacity: 0.7 })) : G.type === 'Polygon' ? L.polygon(c, st) : L.polyline(c, st);
+      l.bindTooltip('Старая выгрузка: ' + esc((f.properties || {}).name || (f.properties || {}).type || ''), { className: 'plbl' });
+      l.on('click', ev => onEditClick(e, ev)); l.addTo(edLayer); return; }
+    if (e.target) return;                          // правки существующих объектов показаны самими объектами
+    const s = sel && sel.edit === e.id;
+    if (e.kind === 'path') l = L.polyline(g, { renderer: rEd, color: s ? '#e0218a' : e.props.service ? '#6E6E6E' : '#e07a1f', weight: 4, dashArray: e.props.service ? '6 5' : null });
+    if (e.kind === 'fence') l = L.polyline(g, { renderer: rEd, color: s ? '#e0218a' : FTYPE_C[e.props.type] || '#3d4a33', weight: 2.5 });
+    if (e.kind === 'plaza') l = L.polygon(g, { renderer: rEd, color: s ? '#e0218a' : '#6b6b66', weight: 1.5, fillColor: SURF_C[e.props.surface], fillOpacity: 0.55 });
+    if (e.kind === 'water') l = L.polygon(g, { renderer: rEd, color: s ? '#e0218a' : '#2b7fb0', weight: 1.5, fillColor: '#6fb0cf', fillOpacity: 0.5 });
+    if (e.kind === 'building') { const st = e.props.state; l = L.polygon(g, { renderer: rEd, color: s ? '#e0218a' : '#333', weight: 1.5, fillColor: e.props.roof.color, fillOpacity: st === 'ok' ? 0.9 : 0.2 }); }
+    if (e.kind === 'umbrella') l = L.circle(g[0], { renderer: rEd, radius: e.props.d / 2, color: s ? '#e0218a' : '#5a2a1a', weight: s ? 3 : 1, fillColor: e.props.color, fillOpacity: 0.9 });
+    if (e.kind === 'tree') l = L.circle(g[0], { renderer: rEd, radius: { s: 1.8, m: 2.6, l: 4 }[e.props.size], color: s ? '#e0218a' : '#1f5a1a', weight: s ? 3 : 1, fillColor: '#4a9a3a', fillOpacity: 0.8 });
+    if (e.kind === 'gate') {
+      const c = e.props.use === 'vehicle' ? '#7b3fa0' : '#d2691e', ch = { gate: 'В', wicket: 'К', barrier: 'Ш' }[e.props.gtype];
+      l = L.marker(g[0], { pane: 'marks', icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="gt" style="background:${c};${s ? 'box-shadow:0 0 0 3px #e0218a' : ''}">${ch}</div>` }) });
+    }
+    if (e.kind === 'note') l = L.marker(g[0], { pane: 'marks', icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="nt" style="${s ? 'background:#e0218a' : ''}"><span>!</span></div>` }) });
+    if (e.kind === 'place') {
+      const pc = e.props.cat === 'winter' ? COLORS.ghost : e.props.cat === 'zone' ? (classColor(e.props.icon) || COLORS.animal) : COLORS[e.props.cat] || COLORS.infra;
+      const zp = z => D.places.find(x => x.zone === z) || placeById(z) || (findEdit(z) && { icon: findEdit(z).props.icon });
+      const ic = e.props.cat === 'winter' ? (((e.props.winterZones || []).map(zp).find(Boolean) || {}).icon || 's-2-08') : e.props.icon || (e.props.cat === 'zone' ? 's-2-08' : 'i-info');
+      l = L.marker(g[0], { pane: 'marks', draggable: tool === 'place', icon: zIcon(s ? 'sel' : '', markerSvg(ic, pc, true)) });
+      l.bindTooltip(e.props.name || (e.props.cat === 'winter' ? 'Зимний вольер (новый)' : 'Новое место'), { className: 'plbl', direction: 'top', offset: [0, -16] });
+      l.on('dragend', () => { const ll = l.getLatLng(); commit(() => { findEdit(e.id).geom = [rll(ll)]; }, 'место перенесено'); });
+    }
+    if (!l) return;
+    l.on('click', ev => onEditClick(e, ev));
+    l.addTo(edLayer);
+    if (e.kind === 'building' && e.props.roof) roofLines(g, e.props.roof).forEach(x => x.addTo(edLayer));
+  });
+  // крыши существующих зданий — линия конька
+  edits.filter(e => e.kind === 'building' && e.target && e.props && e.props.roof && !removed(e.target)).forEach(e => {
+    const o = objIndex[e.target]; if (!o) return; roofLines(e.geom || origGeom(o), e.props.roof).forEach(x => x.addTo(edLayer));
+  });
+  // граница
+  const be = editFor('boundary', 'boundary');
+  L.polygon(boundaryGeom(), { pane: 'eds', color: be ? '#e0218a' : '#4E8C12', weight: be ? 3 : 2, dashArray: be ? null : '8 6', fill: false, interactive: tool === 'boundary' })
+    .on('click', ev => { L.DomEvent.stopPropagation(ev); select({ obj: 'boundary' }); }).addTo(edLayer);
+  // места: перенесённые
+  Object.values(placeMarkers).forEach(m => { const pos = placePos(m._pid); m.setLatLng(pos); m.dragging && (tool === 'place' ? m.dragging.enable() : m.dragging.disable());
+    const el = m.getElement && m.getElement(); if (el) { const pe = editFor('place', m._pid);
+      el.classList.toggle('sel', !!(sel && sel.place === m._pid) || (tool === 'animal' && zoneOfPlace(m._pid) === animalZone));
+      el.classList.toggle('hid', !!(pe && pe.props && pe.props.hidden));
+      const nm = pe && pe.props && pe.props.name; if (nm && m.getTooltip()) m.setTooltipContent(nm + ' (переименовано)'); } });
+}
+/* конёк крыши — по длинной оси (или углу пользователя) через центр, в пределах контура */
+function roofLines(g, roof) {
+  const out = [], P = g.map(toM), c = P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0]);
+  const st = { pane: 'eds', color: '#2a2a2a', weight: 2, interactive: false };
+  if (roof.shape === 'cone' || roof.shape === 'pyramid') { P.forEach(p => out.push(L.polyline([toLL(c), toLL(p)], Object.assign({}, st, { weight: 1 })))); return out; }
+  if (roof.shape === 'flat') return out;
+  const a = (roof.ridge || 0) * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a);
+  const ts = [];
+  for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], ex = q[0] - p[0], ey = q[1] - p[1], den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+    const t = ((p[0] - c[0]) * ey - (p[1] - c[1]) * ex) / den, u = ((p[0] - c[0]) * dy - (p[1] - c[1]) * dx) / den; if (u >= 0 && u <= 1) ts.push(t); }
+  if (ts.length < 2) return out;
+  let t0 = Math.min(...ts), t1 = Math.max(...ts);
+  if (roof.shape === 'hip') { const k = (t1 - t0) * 0.25; t0 += k; t1 -= k; }
+  if (roof.shape === 'shed') { const n = [-dy, dx], ds = P.map(p => (p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1]), off = Math.max(...ds) * 0.9;
+    out.push(L.polyline([toLL([c[0] + dx * t0 + n[0] * off, c[1] + dy * t0 + n[1] * off]), toLL([c[0] + dx * t1 + n[0] * off, c[1] + dy * t1 + n[1] * off])], Object.assign({}, st, { dashArray: '2 4' }))); return out; }
+  out.push(L.polyline([toLL([c[0] + dx * t0, c[1] + dy * t0]), toLL([c[0] + dx * t1, c[1] + dy * t1])], st));
+  return out;
+}
+function longAxisDeg(g) {
+  const P = g.map(toM); let best = 0, ba = 1e18;
+  for (let d = 0; d < 180; d += 1) { const a = d * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    P.forEach(p => { const x = p[0] * ca + p[1] * sa, y = -p[0] * sa + p[1] * ca; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+    const ar = (x1 - x0) * (y1 - y0); if (ar < ba - 1e-6) { ba = ar; best = (x1 - x0) >= (y1 - y0) ? d : (d + 90) % 180; } }
+  return best;
+}
+
+/* ================= выбор и свойства ================= */
+function select(s) {
+  const cur = (nodeEdit && nodeEdit.s) || (xf && xf.s);
+  if (cur && JSON.stringify(cur) !== JSON.stringify(s)) closeNodes();
+  sel = s; refreshAll(); if (s) showTab('props');
+  if (s && s.obj && objIndex[s.obj]) { const o = objIndex[s.obj]; o.layer.setStyle({ color: '#e0218a', weight: 3 }); }
+}
+function selTitle() {
+  if (!sel) return '';
+  if (sel.edit) { const e = findEdit(sel.edit); if (!e) return '';
+    if (e.kind === 'legacy') { const pr = (e.props.feature || {}).properties || {}; return 'Старая выгрузка · ' + (pr.name || pr.type || pr.kind || pr.id || ''); }
+    if (e.kind === 'place') return e.props.cat === 'winter' ? 'Зимний вольер · новый' : e.props.cat === 'zone' ? 'Новая зона животных' : 'Место · новое';
+    return KIND[e.kind] + ' · новая'; }
+  if (sel.obj === 'boundary') return 'Граница зоопарка';
+  if (sel.place) { const p = D.places.find(x => x.id === sel.place); return 'Место · ' + placeTitle(p); }
+  const o = objIndex[sel.obj]; return o ? KIND[o.kind] + ' · ' + o.id : '';
+}
+function renderProps() {
+  const P = $('#paneProps');
+  if (tool === 'animal') { P.innerHTML = animalsHTML(); bindAnimals(); return; }
+  if (!sel) { P.innerHTML = `<p class="muted">Ничего не выбрано. Инструмент «Выбор» (V) — щёлкните объект на карте: здание, ограду, дорожку, дерево, воду, место. Новые объекты — инструментами слева${matchMedia('(max-width:899px)').matches ? ' внизу' : ''}.</p>`; return; }
+  let h = `<h3>${esc(selTitle())}</h3>`;
+  const ns = nodeEdit ? nodeEdit.sel.size : 0;
+  const geomBtns = g => g ? `<div class="row"><button class="btn" data-a="nodes" aria-pressed="${!!nodeEdit}">Изменить узлы</button>` +
+    (sel.obj === 'boundary' ? '' : `<button class="btn" data-a="xf" aria-pressed="${!!xf}">Сдвинуть и повернуть</button>`) + `<button class="btn" data-a="zoom">Показать</button></div>` +
+    (nodeEdit ? `<div class="row"><button class="btn" data-a="multi" aria-pressed="${nodeEdit.multi}">Выбирать несколько</button><button class="btn" data-a="selall">Все узлы</button>${ns ? `<button class="btn dng" data-a="delnode">Удалить выбранные (${ns})</button>` : ''}</div><p class="muted">Выбрано узлов: ${ns} из ${nodeEdit.g.length}. На ПК: Ctrl+щелчок — добавить узел, Shift+рамка — выбрать рамкой. Выбранные тянутся вместе.</p>` : '') +
+    (xf && !xf.point ? `<div class="row">Повернуть: <button class="btn" data-a="rotm15">−15°</button><button class="btn" data-a="rotm1">−1°</button><button class="btn" data-a="rotp1">+1°</button><button class="btn" data-a="rotp15">+15°</button></div><p class="muted">+ — против часовой стрелки. Ручка ↻ — свободно, с Shift — шаг 15°. Отменить — Ctrl+Z.</p>` : '') : '';
+  const moveBtn = () => `<div class="row"><button class="btn" data-a="xf" aria-pressed="${!!xf}">Сдвинуть</button><button class="btn" data-a="zoom">Показать</button></div>`;
+  if (sel.edit) {
+    const e = findEdit(sel.edit); if (!e) { sel = null; return renderProps(); }
+    h += propsForm(e.kind, e.props, false);
+    if (e.kind === 'legacy') h += `<div class="row"><button class="btn" data-a="zoom">Показать</button></div>`;
+    else if (geomBtnsNeeded(e.kind)) h += geomBtns(true); else h += moveBtn();
+    h += `<div class="row"><button class="btn dng" data-a="del">Удалить</button></div><p class="muted">Создано ${new Date(e.t).toLocaleString('ru-RU')}</p>`;
+  } else if (sel.place) {
+    const p = D.places.find(x => x.id === sel.place), me = editFor('place', p.id), mp = (me && me.props) || {};
+    h += `<p class="muted">${esc(placeKindText(p))}</p>` + moveBtn() +
+      `<h3>Название</h3><div class="row"><input type="text" id="plName" value="${esc(mp.name || placeTitle(p))}" style="flex:1"><button class="btn" data-a="rename">Переименовать</button></div>` +
+      `<div class="row">${me && me.geom ? '<button class="btn" data-a="placeback">Вернуть на старое место</button>' : ''}<button class="btn ${mp.hidden ? '' : 'dng'}" data-a="hide">${mp.hidden ? 'Вернуть на карту' : 'Убрать с карты'}</button>${p.kind === 'animal' ? '<button class="btn" data-a="animals">Животные здесь</button>' : ''}</div>` +
+      (mp.hidden ? '<p class="muted">Помечено «убрать с карты»: посетитель это место не увидит (данные места остаются).</p>' : '') +
+      (mp.name ? `<p class="muted">Было: «${esc(placeTitle(p))}»</p>` : '');
+  } else if (sel.obj === 'boundary') {
+    h += `<p class="muted">Узлы: тяните, кружок посередине — новый узел, щелчок и Del — удалить.</p>` + geomBtns(true) + (editFor('boundary', 'boundary') ? '<div class="row"><button class="btn dng" data-a="unedit">Вернуть как было</button></div>' : '');
+  } else {
+    const o = objIndex[sel.obj], e = editFor(o.kind, o.id), rm = removed(o.id);
+    h += propsForm(o.kind, (e && e.props) || {}, true, o);
+    if (o.geomType !== 'point') h += geomBtns(true); else h += moveBtn();
+    h += `<div class="row"><button class="btn ${rm ? '' : 'dng'}" data-a="rm">${rm ? 'Снять «убрать»' : 'Убрать (нет на месте)'}</button>${e ? '<button class="btn" data-a="unedit">Вернуть как было</button>' : ''}</div>`;
+  }
+  P.innerHTML = h; bindProps();
+}
+const geomBtnsNeeded = k => ['path', 'fence', 'plaza', 'building', 'water'].includes(k);
+function seg(name, dict, val) { return `<span class="seg" data-p="${name}">${Object.entries(dict).map(([k, n]) => `<button data-v="${k}" aria-pressed="${val === k}">${n}</button>`).join('')}</span>`; }
+function propsForm(kind, p, existing, o) {
+  if (kind === 'path') return `<div class="row">${seg('service', { false: 'Обычная', true: 'Служебная' }, String(!!p.service))}</div><p class="muted">Служебная: посетитель видит серый пунктир «Проход запрещён», маршруты по ней не идут.</p>`;
+  if (kind === 'plaza') return `<div class="row">Покрытие: ${seg('surface', SURF, p.surface)}</div>`;
+  if (kind === 'fence') return `<div class="row">${seg('type', FTYPE, p.type || '')}</div>${existing && !p.type ? '<p class="muted">Тип не указан — можно отметить.</p>' : ''}`;
+  if (kind === 'gate') return `<div class="row">${seg('gtype', GTYPE, p.gtype)}</div><div class="row">${seg('use', GUSE, p.use)}</div><p class="muted">Посетителям прохода нет; посетитель ворота не видит. ${p.on ? 'На объекте ' + esc(p.on) + '.' : 'Не на линии — «Сдвинуть» и поставьте на ограду или дорожку.'}</p>`;
+  if (kind === 'umbrella') return `<div class="row"><label>Диаметр <input type="range" data-n="d" min="2" max="6" step="0.5" value="${p.d}"> <b>${p.d} м</b></label></div><div class="row">Цвет шляпки <input type="color" data-c="color" value="${p.color}"></div>`;
+  if (kind === 'tree') return existing ? `<div class="row">Крона: ${seg('size', { s: 'Малая', m: 'Средняя', l: 'Большая' }, p.size || 'm')}</div>` : `<div class="row">Крона: ${seg('size', { s: 'Малая', m: 'Средняя', l: 'Большая' }, p.size)}</div>`;
+  if (kind === 'note') return `<textarea id="noteText" placeholder="Что здесь не так или что нужно сделать">${esc(p.text)}</textarea>`;
+  if (kind === 'place') return placeForm(p);
+  if (kind === 'legacy') { const f = p.feature || {}, pr = f.properties || {};
+    return `<p class="muted">Запись из старого полевого режима (файл ${esc(p.file || 'zoo-points…')}). Хранится и выгружается без изменений — Claude перенесёт её, как раньше.</p><ul class="list">${Object.entries(pr).filter(([, v]) => v != null && v !== '').map(([k, v]) => `<li><span class="t"><small>${esc(k)}</small>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span></li>`).join('')}</ul>`; }
+  if (kind === 'water') return '<p class="muted">Пруд или бассейн.</p>';
+  if (kind === 'building') {
+    const roof = Object.assign({ shape: 'flat', ridge: o ? longAxisDeg(geomOf({ obj: o.id })) : 0, color: o ? LY.buildings.find(b => b.id === o.id).color : '#969692', material: o ? LY.buildings.find(b => b.id === o.id).mat : 'membrane' }, p.roof || {});
+    return `<div class="row">${seg('state', { ok: 'Есть', demolished: 'Снесено', notbuilding: 'Это не здание' }, p.state || 'ok')}</div>` +
+      `<h3>Крыша</h3><div class="row"><select data-s="shape">${Object.entries(ROOF).map(([k, n]) => `<option value="${k}" ${roof.shape === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` +
+      (['gable', 'shed', 'hip'].includes(roof.shape) ? `<div class="row"><label>Конёк <input type="range" data-r="ridge" min="0" max="179" value="${roof.ridge}"> ${roof.ridge}°</label><button class="btn" data-a="rot90">↻ 90°</button><button class="btn" data-a="ridgeAuto">По длинной стороне</button></div>` : '') +
+      `<div class="row">${MATS.map(([k, n, c]) => `<button class="sw" title="${n}" data-mat="${k}" data-col="${c}" style="background:${c}" aria-pressed="${roof.material === k}"></button>`).join('')}<input type="color" data-c="roofColor" value="${roof.color}" title="Свой цвет"></div>` +
+      `<p class="muted">${esc((MATS.find(m => m[0] === roof.material) || [, 'Свой цвет'])[1])} · ${roof.color}</p>` +
+      `<div class="row">Этажей: ${seg('floors', { 1: '1', 2: '2', 3: '3+' }, String(p.floors || 1))}</div>`;
+  }
+  return '';
+}
+const PCAT = { infra: 'Инфраструктура', food: 'Еда и торговля', service: 'Служебное', zone: 'Новая зона животных', winter: 'Зимний вольер' };
+const mmdd = s => /^\d\d-\d\d$/.test(s || '') ? s.slice(3) + '.' + s.slice(0, 2) : '';
+const ddmm = s => { const m = /^(\d{1,2})\.(\d{1,2})$/.exec((s || '').trim()); return m ? String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0') : null; };
+function iconGrid(list, cur, color) { return `<div class="icgrid">${list.map(id => `<button data-ic="${id}" aria-pressed="${cur === id}" title="${id}">${markerSvg(id, color(id))}</button>`).join('')}</div>`; }
+function placeForm(p) {
+  const cat = p.cat || 'infra';
+  let h = `<div class="row"><input type="text" data-t="name" value="${esc(p.name || '')}" placeholder="Название по-русски" style="flex:1"></div>` +
+    `<div class="row">${seg('cat', PCAT, cat)}</div>`;
+  const icons = Object.keys(D.icons);
+  if (cat === 'zone') {
+    h += `<h3>Силуэт</h3>` + iconGrid(icons.filter(k => /^s-/.test(k)), p.icon, k => classColor(k) || COLORS.animal) +
+      `<p class="muted">Цвет — по классу силуэта (ряд листа: 1 хищные, 2 копытные, 3 приматы, 4 птицы, 5 рептилии, 6 рыбы). Виды в зону — инструментом «Животные» (L).</p>`;
+  } else if (cat === 'winter') {
+    const W = D.settings.winterMove || {}, zs = p.winterZones || [];
+    h += `<h3>Кого сюда переводят</h3><div class="row" style="max-height:9rem;overflow:auto;display:block">${zonesList().map(([k, n]) => `<label style="display:flex"><input type="checkbox" data-wz="${esc(k)}" ${zs.includes(k) ? 'checked' : ''}> ${esc(n)}</label>`).join('')}</div>` +
+      `<div class="row">${seg('exhibit', { true: 'Экспонируется', false: 'Не экспонируется' }, String(p.exhibit !== false))}</div>` +
+      `<div class="row"><label>С <input type="text" id="wFrom" value="${esc(mmdd(p.from || W.from))}" size="5" placeholder="ДД.ММ"></label><label>по <input type="text" id="wTo" value="${esc(mmdd(p.to || W.to))}" size="5" placeholder="ДД.ММ"></label></div>` +
+      `<p class="muted">По умолчанию — общие даты перевода (${mmdd(W.from)} — ${mmdd(W.to)}). Пиктограмма — того, кто в списке первым. Летом вольер серый полупрозрачный.</p>`;
+  } else {
+    h += `<h3>Пиктограмма</h3>` + iconGrid(icons.filter(k => /^(i-|u-exit|a-pond)/.test(k)), p.icon, () => cat === 'food' ? COLORS.food : cat === 'service' ? COLORS.service : COLORS.infra);
+  }
+  return h;
+}
+const placeKindText = p => p.kind === 'service' ? 'Служебное место' + (p.staffOnly ? ' (только полевой режим)' : ' (посетитель видит серым)') : p.winterFor ? 'Зимний вольер' : p.kind === 'animal' ? 'Животные' + (p.zone ? ' · зона «' + zoneTitle(p.zone) + '»' : '') : p.kind === 'outside' ? 'За оградой' : 'Инфраструктура';
+function patchSel(props) {
+  commit(() => {
+    if (sel.edit) { const e = findEdit(sel.edit); e.props = Object.assign({}, e.props, props); e.t = Date.now(); }
+    else { const o = objIndex[sel.obj]; upsert(o.kind, o.id, { props }); }
+  }, 'свойства');
+}
+function curRoof() {
+  if (sel.edit) return findEdit(sel.edit).props.roof;
+  const o = objIndex[sel.obj], e = editFor(o.kind, o.id), b = LY.buildings.find(x => x.id === o.id);
+  return Object.assign({ shape: 'flat', ridge: longAxisDeg(geomOf(sel)), color: b.color, material: b.mat }, (e && e.props.roof) || {});
+}
+function bindProps() {
+  const P = $('#paneProps');
+  P.querySelectorAll('.seg[data-p]').forEach(s => s.onclick = ev => { const b = ev.target.closest('[data-v]'); if (!b) return; let v = b.dataset.v;
+    if (v === 'true' || v === 'false') v = v === 'true'; else if (s.dataset.p === 'floors') v = +v;
+    const extra = s.dataset.p === 'cat' && v === 'winter' ? { from: (D.settings.winterMove || {}).from, to: (D.settings.winterMove || {}).to, exhibit: true, winterZones: [] } : {};
+    patchSel(Object.assign({ [s.dataset.p]: v }, extra)); renderProps(); });
+  P.querySelectorAll('[data-n]').forEach(i => { i.oninput = () => { i.nextElementSibling.textContent = i.value + ' м'; }; i.onchange = () => { patchSel({ [i.dataset.n]: +i.value }); renderProps(); }; });
+  P.querySelectorAll('[data-c="color"]').forEach(i => i.onchange = () => { patchSel({ color: i.value }); });
+  P.querySelectorAll('[data-t]').forEach(i => i.onchange = () => { patchSel({ [i.dataset.t]: i.value }); });
+  const nt = $('#noteText'); if (nt) nt.onchange = () => patchSel({ text: nt.value });
+  const roofSet = r => { patchSel({ roof: Object.assign({}, curRoof(), r) }); renderProps(); };
+  P.querySelectorAll('[data-s="shape"]').forEach(s => s.onchange = () => roofSet({ shape: s.value }));
+  P.querySelectorAll('[data-r="ridge"]').forEach(i => { i.onchange = () => roofSet({ ridge: +i.value }); });
+  P.querySelectorAll('[data-mat]').forEach(b => b.onclick = () => roofSet({ material: b.dataset.mat, color: b.dataset.col }));
+  P.querySelectorAll('[data-c="roofColor"]').forEach(i => i.onchange = () => roofSet({ material: 'custom', color: i.value }));
+  P.querySelectorAll('[data-a]').forEach(b => b.onclick = () => act(b.dataset.a));
+  P.querySelectorAll('[data-ic]').forEach(b => b.onclick = () => { patchSel({ icon: b.dataset.ic }); renderProps(); });
+  P.querySelectorAll('[data-wz]').forEach(c => c.onchange = () => { const z = [...P.querySelectorAll('[data-wz]:checked')].map(x => x.dataset.wz); patchSel({ winterZones: z }); renderProps(); });
+  [['#wFrom', 'from'], ['#wTo', 'to']].forEach(([q, k]) => { const i = P.querySelector(q); if (i) i.onchange = () => { const v = ddmm(i.value); if (!v) { hint('Дата — в виде ДД.ММ, например 15.10'); return; } patchSel({ [k]: v }); }; });
+}
+function act(a) {
+  if (a === 'nodes') { if (nodeEdit) closeNodes(); else openNodes(sel); renderProps(); }
+  if (a === 'xf') { if (xf) closeNodes(); else openXf(sel); renderProps(); }
+  if (a === 'multi' && nodeEdit) { nodeEdit.multi = !nodeEdit.multi; renderProps(); hint(nodeEdit.multi ? 'Несколько: нажимайте узлы по очереди — выбранные тянутся вместе' : 'Один узел'); }
+  if (a === 'selall' && nodeEdit) { nodeEdit.sel = new Set(nodeEdit.g.map((c, i) => i)); drawNodes(); renderProps(); }
+  if (a === 'delnode' && nodeEdit) { delNodes(); renderProps(); }
+  const R = { rotm15: -15, rotm1: -1, rotp1: 1, rotp15: 15 }; if (R[a]) { xfStep(R[a]); renderProps(); }
+  if (a === 'rename') { const v = $('#plName').value.trim(), p = placeById(sel.place); if (!v) return;
+    commit(() => { const e = upsert('place', sel.place, { op: 'edit', props: { name: v === placeTitle(p) ? undefined : v } }); if (e.props.name === undefined) delete e.props.name; dropEmptyPlace(e); }, 'место переименовано'); }
+  if (a === 'hide') { const e0 = editFor('place', sel.place), h = !(e0 && e0.props && e0.props.hidden);
+    commit(() => { const e = upsert('place', sel.place, { op: 'edit', props: { hidden: h } }); if (!h) delete e.props.hidden; dropEmptyPlace(e); }, h ? 'место убрано с карты' : 'место возвращено на карту'); }
+  if (a === 'zoom') zoomTo(sel);
+  if (a === 'del') { const e = findEdit(sel.edit); commit(() => { edits = edits.filter(x => x.id !== e.id); }, 'удалено'); closeNodes(); select(null); }
+  if (a === 'rm') { const o = objIndex[sel.obj]; toggleRemove(o.kind, o.id); renderProps(); }
+  if (a === 'unedit') { const k = sel.obj === 'boundary' ? 'boundary' : objIndex[sel.obj].kind; commit(() => { edits = edits.filter(e => !(e.kind === k && e.target === sel.obj)); }, 'как было'); closeNodes(); renderProps(); }
+  if (a === 'placeback') { closeNodes(); commit(() => { const e = editFor('place', sel.place); if (e) { delete e.geom; dropEmptyPlace(e); } }, 'место — на старом месте'); renderProps(); }
+  if (a === 'animals') { animalZone = zoneOfPlace(sel.place); setTool('animal'); }
+  if (a === 'rot90') { const r = curRoof(); patchSel({ roof: Object.assign({}, r, { ridge: (r.ridge + 90) % 180 }) }); renderProps(); }
+  if (a === 'ridgeAuto') { const g = geomOf(sel); patchSel({ roof: Object.assign({}, curRoof(), { ridge: longAxisDeg(g) }) }); renderProps(); }
+}
+function dropEmptyPlace(e) { if (!e.geom && !Object.keys(e.props || {}).length) edits = edits.filter(x => x !== e); }
+function zoomTo(s) {
+  if (!s) return;
+  if (s.place) { map.setView(placePos(s.place), Math.max(map.getZoom(), 18)); return; }
+  const e = s.edit && findEdit(s.edit);
+  if (e && e.kind === 'legacy') { const g = legacyLL(e.props.feature); if (g && g.length) map.fitBounds(L.latLngBounds(g).pad(0.6), { maxZoom: 20 }); return; }
+  const g = e ? (e.geom || (e.target && objIndex[e.target] && (objIndex[e.target].geomType === 'point' ? [objIndex[e.target].layer.getLatLng()] : flatLL(objIndex[e.target].layer.getLatLngs())))) : geomOf(s) || (objIndex[s.obj] && [objIndex[s.obj].layer.getLatLng()]);
+  if (!g) { if (e && e.kind === 'animal') { animalZone = e.props.zone; setTool('animal'); } return; }
+  const b = L.latLngBounds(g); map.fitBounds(b.pad(0.6), { maxZoom: 19 });
+}
+
+/* ================= животные ================= */
+function speciesState() {
+  const m = {};
+  LY.species.forEach(s => { m[s.id] = { id: s.id, ru: s.ru, lat: s.lat, cls: s.cls, dept: s.dept, group: s.group, zone: s.zone, exhibit: !!s.exhibit && s.exhibit !== 'Нет', show: s.show, isNew: false }; });
+  edits.filter(e => e.kind === 'animal').forEach(e => {
+    const s = m[e.target] || (m[e.target] = { id: e.target, ru: e.props.name || 'Новый вид', isNew: true, zone: null, exhibit: true, show: true });
+    if ('zone' in e.props) s.zone = e.props.zone; if ('exhibit' in e.props) s.exhibit = e.props.exhibit; if ('show' in e.props) s.show = e.props.show; if (e.props.name) s.ru = e.props.name;
+  });
+  return Object.values(m);
+}
+function zonesList() {
+  const z = []; const seen = new Set();
+  D.places.filter(p => p.kind === 'animal' && p.cat !== 'winter').forEach(p => { const k = p.zone || p.id; if (!seen.has(k)) { seen.add(k); z.push([k, placeTitle(p)]); } });
+  edits.filter(e => e.kind === 'place' && !e.target && (e.props.cat === 'animal' || e.props.cat === 'zone')).forEach(e => z.push([e.id, (e.props.name || 'Новая зона') + ' (новая)']));
+  return z.sort((a, b) => a[1].localeCompare(b[1], 'ru'));
+}
+let animalQ = '';
+function animalsHTML() {
+  const S = speciesState(), here = animalZone ? S.filter(s => s.zone === animalZone) : [];
+  const zsel = `<select id="aZone"><option value="">— выберите место —</option>${zonesList().map(([k, n]) => `<option value="${esc(k)}" ${k === animalZone ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  let h = `<h3>Животные</h3><p class="muted">Щёлкните место на карте (или выберите в списке) — здесь виды, которые там живут. Описание вида (названия, латынь, переводы) — в рабочей таблице коллекции; здесь — только где живёт.</p><div class="row">${zsel}</div>`;
+  if (animalZone) {
+    h += `<h3>${esc(zoneTitle(animalZone))} · ${here.length}</h3><ul class="list">${here.map(s => `<li><span class="t">${esc(s.ru)}${s.isNew ? ' <span class="chip">новый</span>' : ''}<small>${esc(s.lat || '')}${s.group ? ' · ' + esc(s.group) : ''}</small></span>` +
+      `<label title="На экспозиции"><input type="checkbox" data-sx="${s.id}" ${s.exhibit ? 'checked' : ''}>эксп.</label><label title="Показывать в путеводителе"><input type="checkbox" data-ss="${s.id}" ${s.show ? 'checked' : ''}>путев.</label>` +
+      `<button class="btn" data-mv="${s.id}" title="Перенести в другое место">⇄</button><button class="btn dng" data-un="${s.id}" title="Убрать отсюда">✕</button></li>`).join('') || '<li class="muted">Пока никого</li>'}</ul>`;
+    h += `<h3>Добавить вид</h3><div class="row"><input type="search" id="aQ" placeholder="Начните вводить: рус. или лат." value="${esc(animalQ)}" style="flex:1"></div><ul class="list" id="aRes"></ul>` +
+      `<div class="row"><input type="text" id="aNew" placeholder="Новый вид — название по-русски" style="flex:1"><button class="btn" id="aNewB">Завести</button></div>`;
+  }
+  const none = S.filter(s => !s.zone).length;
+  h += `<p class="muted">Всего видов ${S.length}, без места — ${none}.</p>`;
+  return h;
+}
+function animalResults() {
+  const q = animalQ.trim().toLowerCase().replace(/ё/g, 'е'); const R = $('#aRes'); if (!R) return;
+  if (q.length < 2) { R.innerHTML = '<li class="muted">Введите хотя бы 2 буквы</li>'; return; }
+  const S = speciesState().filter(s => s.zone !== animalZone && ((s.ru || '').toLowerCase().replace(/ё/g, 'е').includes(q) || (s.lat || '').toLowerCase().includes(q))).slice(0, 25);
+  R.innerHTML = S.map(s => `<li><span class="t">${esc(s.ru)}<small>${esc(s.lat || '')} · ${s.zone ? 'сейчас: ' + esc(zoneTitle(s.zone)) : 'без места'}${s.dept ? ' · отдел «' + esc(s.dept) + '»' : ''}</small></span><button class="btn pri" data-add="${s.id}">Сюда</button></li>`).join('') || '<li class="muted">Не найдено — заведите новый вид ниже</li>';
+  R.querySelectorAll('[data-add]').forEach(b => b.onclick = () => setSpecies(b.dataset.add, { zone: animalZone }, 'вид добавлен'));
+}
+function setSpecies(id, props, label) { commit(() => upsert('animal', id, { op: 'assign', props }), label); renderProps(); }
+let moving = null;
+function bindAnimals() {
+  const z = $('#aZone'); z.onchange = () => { animalZone = z.value || null; refreshAll(); };
+  const q = $('#aQ'); if (q) { q.oninput = () => { animalQ = q.value; animalResults(); }; animalResults(); }
+  $$('[data-sx]').forEach(c => c.onchange = () => setSpecies(c.dataset.sx, { exhibit: c.checked }, 'экспозиция'));
+  $$('[data-ss]').forEach(c => c.onchange = () => setSpecies(c.dataset.ss, { show: c.checked }, 'путеводитель'));
+  $$('[data-un]').forEach(b => b.onclick = () => setSpecies(b.dataset.un, { zone: null }, 'вид убран из места'));
+  $$('[data-mv]').forEach(b => b.onclick = () => { moving = b.dataset.mv; hint('Перенос: выберите новое место в списке сверху или щёлкните его на карте'); z.focus();
+    z.onchange = () => { if (moving && z.value) { const to = z.value; setSpecies(moving, { zone: to }, 'вид перенесён'); moving = null; animalZone = to; renderProps(); } }; });
+  const nb = $('#aNewB'); if (nb) nb.onclick = () => { const n = $('#aNew').value.trim(); if (!n) return; const id = 'n' + Date.now().toString(36); setSpecies(id, { name: n, zone: animalZone, exhibit: true, show: true }, 'новый вид «' + n + '»'); };
+}
+
+/* ================= правки: список, выгрузка, загрузка ================= */
+function editTitle(e) {
+  if (e.kind === 'remove') { const o = objIndex[e.target]; return 'Убрать · ' + (o ? KIND[o.kind] + ' ' + o.id : e.target); }
+  if (e.kind === 'animal') { const s = speciesState().find(x => x.id === e.target); return 'Животные · ' + (s ? s.ru : e.target) + (e.props.zone !== undefined ? ' → ' + (e.props.zone ? zoneTitle(e.props.zone) : 'без места') : ''); }
+  if (e.kind === 'place') { if (!e.target) return (e.props.cat === 'winter' ? 'Зимний вольер · ' : e.props.cat === 'zone' ? 'Новая зона · ' : 'Место · ') + (e.props.name || 'новое');
+    const w = []; if (e.geom) w.push('перенесено'); if (e.props.name) w.push('→ «' + e.props.name + '»'); if (e.props.hidden) w.push('убрано с карты');
+    return 'Место · ' + placeTitle(placeById(e.target)) + ' — ' + w.join(', '); }
+  if (e.kind === 'legacy') { const pr = (e.props.feature || {}).properties || {}; return 'Старая выгрузка · ' + (pr.name || pr.type || '') + (pr.type ? ' (' + pr.type + ')' : ''); }
+  if (e.kind === 'note') return 'Заметка · ' + (e.props.text || '(пусто)').slice(0, 40);
+  return KIND[e.kind] + (e.target ? ' ' + e.target + ' — изменено' : ' · новая');
+}
+function renderEdits() {
+  const cnt = {}; edits.forEach(e => cnt[e.kind] = (cnt[e.kind] || 0) + 1);
+  $('#editCnt').textContent = edits.length ? '(' + edits.length + ')' : '';
+  const L_ = edits.filter(e => listFilter === 'all' || e.kind === listFilter).slice().reverse();
+  $('#paneEdits').innerHTML =
+    `<div class="row"><button class="btn pri" id="bExport">Выгрузить файл</button><button class="btn" id="bImport">Загрузить выгрузку</button></div>` +
+    `<p class="muted">Выгрузка — файл zoo-field_…geojson: пришлите его в чат, правки будут перенесены в приложение. «Загрузить выгрузку» — продолжить работу на другом устройстве (правки объединяются). Принимаются и старые выгрузки zoo-points_….geojson — они хранятся и выгружаются без изменений.</p>` +
+    `<div class="cnts">${Object.entries(cnt).map(([k, n]) => `<span>${KIND[k]} ${n}</span>`).join('') || '<span>Правок пока нет</span>'}</div>` +
+    `<div class="row"><select id="lf"><option value="all">Все правки</option>${Object.keys(KIND).map(k => `<option value="${k}" ${listFilter === k ? 'selected' : ''}>${KIND[k]}</option>`).join('')}</select></div>` +
+    `<ul class="list">${L_.map(e => `<li><span class="t">${esc(editTitle(e))}<small>${new Date(e.t).toLocaleString('ru-RU')}</small></span><button class="btn" data-show="${e.id}">Показать</button><button class="btn dng" data-del="${e.id}" title="Удалить правку">✕</button></li>`).join('')}</ul>` +
+    (edits.length ? `<div class="row"><button class="btn dng" id="bClear">Удалить все правки…</button></div>` : '');
+  $('#bExport').onclick = exportFile; $('#bImport').onclick = () => $('#fileIn').click();
+  $('#lf').onchange = ev => { listFilter = ev.target.value; renderEdits(); };
+  $$('#paneEdits [data-show]').forEach(b => b.onclick = () => { const e = findEdit(b.dataset.show);
+    if (e.kind === 'legacy') { zoomTo({ edit: e.id }); select({ edit: e.id }); return; }
+    const s = e.target && e.kind !== 'animal' && e.kind !== 'remove' ? (e.kind === 'place' ? { place: e.target } : e.kind === 'boundary' ? { obj: 'boundary' } : { obj: e.target }) : e.kind === 'remove' ? { obj: e.target } : { edit: e.id };
+    if (e.kind === 'animal') { animalZone = e.props.zone || animalZone; setTool('animal'); return; }
+    zoomTo(s); select(s); });
+  $$('#paneEdits [data-del]').forEach(b => b.onclick = () => commit(() => { edits = edits.filter(e => e.id !== b.dataset.del); }, 'правка удалена'));
+  const bc = $('#bClear'); if (bc) bc.onclick = () => { if (bc.dataset.sure) { commit(() => { edits = []; }, 'все правки удалены (Ctrl+Z — вернуть)'); select(null); } else { bc.dataset.sure = 1; bc.textContent = 'Точно удалить все? Нажмите ещё раз'; } };
+}
+const pad = n => String(n).padStart(2, '0');
+function legacyLL(f) { const G = f && f.geometry; if (!G) return null;
+  if (G.type === 'Point') return [[G.coordinates[1], G.coordinates[0]]];
+  if (G.type === 'Polygon') return G.coordinates[0].slice(0, -1).map(c => [c[1], c[0]]);
+  if (G.type === 'LineString') return G.coordinates.map(c => [c[1], c[0]]);
+  return null; }
+const hashStr = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
+function exportFile() {
+  const geomOfE = e => {
+    if (e.geom) { const g = e.geom.map(c => [c[1], c[0]]);
+      if (e.geom.length === 1) return { type: 'Point', coordinates: g[0] };
+      if (['plaza', 'building', 'water', 'boundary'].includes(e.kind)) return { type: 'Polygon', coordinates: [g.concat([g[0]])] };
+      return { type: 'LineString', coordinates: g }; }
+    return null;
+  };
+  const fc = { type: 'FeatureCollection', meta: { source: 'demo001a', app: '0.1.15-alpha', layer: 'demo/demo_001_layer.json', exported: new Date().toISOString(), count: edits.length },
+    features: edits.map(e => e.kind === 'legacy' ? e.props.feature : ({ type: 'Feature', geometry: geomOfE(e), properties: Object.assign({ id: e.id, kind: e.kind, op: e.op, target: e.target || null, t: e.t }, e.props || {}) })) };
+  const d = new Date(), name = `zoo-field_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}.geojson`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(fc, null, 1)], { type: 'application/geo+json' })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  hint('Выгружено: ' + name + ' — ' + edits.length + ' правок');
+}
+function importText(txt) {
+  let fc; try { fc = JSON.parse(txt); } catch (e) { hint('Файл не читается: это не выгрузка'); return; }
+  if (!fc || !Array.isArray(fc.features)) { hint('Файл не похож на выгрузку'); return; }
+  // старый полевой режим (zoo-points_….geojson из приложения): хранится как есть, выгружается без изменений
+  const isNew = fc.meta && /^demo001/.test(fc.meta.source || '');
+  const isOld = !isNew && ((fc.properties && fc.properties.app === 'almatyzoo-guide') || fc.features.every(f => !(f.properties && KIND[f.properties.kind] && f.properties.t)));
+  if (isOld) {
+    const fname = importText.fname || '';
+    const got = fc.features.filter(f => f && f.type === 'Feature').map(f => ({ id: 'L' + hashStr(JSON.stringify(f)), kind: 'legacy', op: 'legacy', props: { feature: f, file: fname }, t: Date.parse((f.properties || {}).time) || Date.now() }));
+    if (!got.length) { hint('В старой выгрузке нет записей'); return; }
+    const had = new Set(edits.map(e => e.id)), fresh = got.filter(e => !had.has(e.id));
+    commit(() => { edits = edits.concat(fresh); }, 'загружено из старой выгрузки: ' + fresh.length + (got.length > fresh.length ? ' (уже были: ' + (got.length - fresh.length) + ')' : ''));
+    return;
+  }
+  const isNewF = f => f.properties && KIND[f.properties.kind] && f.properties.kind !== 'legacy' && f.properties.op && f.properties.t;
+  const olds = fc.features.filter(f => f && f.type === 'Feature' && !isNewF(f)).map(f => ({ id: 'L' + hashStr(JSON.stringify(f)), kind: 'legacy', op: 'legacy', props: { feature: f, file: importText.fname || '' }, t: Date.parse((f.properties || {}).time) || Date.now() }));
+  const got = fc.features.filter(isNewF).map(f => {
+    const p = Object.assign({}, f.properties), e = { id: p.id || newId(), kind: p.kind, op: p.op || 'new', t: p.t || Date.now() };
+    if (p.target) e.target = p.target;
+    ['id', 'kind', 'op', 'target', 't'].forEach(k => delete p[k]); e.props = p;
+    const g = f.geometry;
+    if (g) e.geom = g.type === 'Point' ? [[g.coordinates[1], g.coordinates[0]]] : g.type === 'Polygon' ? g.coordinates[0].slice(0, -1).map(c => [c[1], c[0]]) : g.coordinates.map(c => [c[1], c[0]]);
+    return e;
+  });
+  got.push(...olds);
+  if (!got.length) { hint('В файле нет правок полевого режима 2.0'); return; }
+  commit(() => { const by = new Map(edits.map(e => [e.id, e])); got.forEach(e => by.set(e.id, e)); edits = Array.from(by.values()); }, 'загружено правок: ' + got.length);
+}
+
+/* ================= инструменты ================= */
+function setTool(t) {
+  if (draft) cancelDraft();
+  closeNodes(); tool = t; moving = null;
+  document.body.classList.toggle('drawtool', !!DRAW[t]);
+  $$('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
+  if (t === 'boundary') { select({ obj: 'boundary' }); openNodes({ obj: 'boundary' }); }
+  if (t === 'animal') { sel = null; showTab('props'); }
+  refreshAll();
+  hint(toolHint(t));
+}
+function toolHint(t) {
+  return {
+    select: 'Выбор: щёлкните объект — свойства справа. Объекты рядом — щёлкните ещё раз. Клавиши: P дорожка, A площадка, F ограда, G ворота, B здание, U грибок, T дерево, W вода, X убрать, N заметка, M места, O граница, L животные, 1–4 подложки, 5 чертёж, S магнит, + / − масштаб (до 24), 0 весь зоопарк',
+    path: 'Дорожка: щёлкайте точки новой дорожки (концы прилипают к соседним). Править существующую — «Выбор» (V), щелчок по ней',
+    plaza: 'Площадка: обведите контур (асфальт, плитка, бетон)', fence: 'Ограда: щёлкайте точки новой ограды. Править или отметить тип существующей — «Выбор» (V)',
+    gate: 'Ворота: щёлкните на ограде или дорожке', building: 'Здание: щелчок по зданию — крыша, цвет, снесено; обведите контур — новое здание',
+    umbrella: 'Навес-грибок: щёлкните, где стоит', tree: 'Дерево: щёлкните, где новое дерево; лишнее дерево — инструментом «Убрать» (X)',
+    water: 'Вода: обведите новый пруд или бассейн; щелчок по существующему — выбрать', remove: 'Убрать: щёлкните объект, которого нет на месте (красный крест). Повторный щелчок — снять. Новые свои объекты удаляются сразу',
+    note: 'Заметка: щёлкните место и напишите текст', place: 'Места: тащите иконки мест; щелчок по пустому месту — новое место (инфраструктура, новая зона, зимний вольер)',
+    boundary: 'Граница: тяните узлы, кружок посередине — новый узел, щелчок по узлу и Del — удалить', animal: 'Животные: щёлкните место на карте — список видов справа'
+  }[t];
+}
+function renderToolsPane() {
+  $('#paneTools').innerHTML = `<div class="tools">${TOOLS.map(([k, ic, n, kb]) => `<button class="tool" data-tool="${k}" aria-pressed="false"><span class="ic">${ic}</span>${n}<kbd>${kb}</kbd></button>`).join('')}</div>` +
+    `<h3>Показывать</h3><div class="row">${[['bld', 'Здания'], ['fence', 'Ограды (с 17)'], ['tree', 'Деревья (с 18)'], ['water', 'Вода'], ['path', 'Дорожки'], ['place', 'Места']].map(([k, n]) => `<label><input type="checkbox" data-show="${k}" ${UI.show[k] ? 'checked' : ''}>${n}</label>`).join('')}</div>` +
+    `<h3>Настройки</h3><div class="row"><label><input type="checkbox" id="snapOn" checked> Магнит к узлам и линиям (S)</label></div>` +
+    `<h3>Новое в 001a</h3><p class="muted">Несколько узлов (Ctrl+щелчок, Shift+рамка, «Выбирать несколько»); «Сдвинуть и повернуть» объект целиком (ворота и места тоже); масштаб до 24 (+ / −, 0); иконки мест как в приложении; новая зона с силуэтом, зимний вольер, переименовать и убрать место; загрузка старых выгрузок zoo-points.</p><h3>О демо</h3><p class="muted">Это демо 001a: полевой режим 2.0 на настоящих данных зоопарка (здания, ограды, деревья — по топосъёмке, как «Вид сверху»; виды — из рабочей таблицы коллекции). Правки хранятся только в этом браузере; приложение не затрагивается. Выгрузку можно присылать в чат — её правки пойдут в приложение.</p>`;
+  $$('#paneTools [data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+  $$('#paneTools [data-show]').forEach(c => c.onchange = () => { UI.show[c.dataset.show] = c.checked; saveUI(); updateObjVis(); });
+  $('#snapOn').onchange = e => { snapOn = e.target.checked; };
+}
+function renderMTools() {
+  $('#mtools').innerHTML = TOOLS.map(([k, ic, n]) => `<button class="tool" data-tool="${k}" aria-pressed="false"><span class="ic">${ic}</span>${n}</button>`).join('') + '<button class="tool" id="mPanel"><span class="ic">☰</span>Панель</button>';
+  $$('#mtools [data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+  $('#mPanel').onclick = () => $('#panel').classList.toggle('min');
+}
+
+/* ================= события ================= */
+function bindMap() {
+  map.on('click', mapClick);
+  map.on('dblclick', ev => { if (draft) { L.DomEvent.stop(ev); if (draft.pts.length) draft.pts.pop(); finishDraft(); } });
+  map.on('mousemove', ev => { if (!draft || !draft.pts.length) return; if (!draftLayer) return; if (draftLayer._rub) draftLayer.removeLayer(draftLayer._rub);
+    draftLayer._rub = L.polyline([draft.pts[draft.pts.length - 1], snap(ev.latlng).ll], { pane: 'handles', color: '#e0218a', weight: 1.5, dashArray: '2 4', interactive: false }).addTo(draftLayer); });
+  $('#bAddPt').onclick = () => { if (draft) addDraftPt(map.getCenter()); else if (DRAW[tool]) { startDraft(tool); addDraftPt(map.getCenter()); } };
+  ['.addpt', '#mapbar'].forEach(q => { L.DomEvent.disableClickPropagation($(q)); L.DomEvent.disableScrollPropagation($(q)); });   // кнопки на карте не ставят точек
+  $('#bDone').onclick = () => finishDraft(); $('#bCancel').onclick = () => { cancelDraft(); hint(toolHint(tool)); };
+  map.on('zoomend moveend', () => { if (draft) drawDraft(); });
+}
+function bindKeys() {
+  document.addEventListener('keydown', ev => {
+    const tag = (ev.target.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const k = ev.key.toLowerCase(), code = ev.code;
+    if ((ev.ctrlKey || ev.metaKey) && (code === 'KeyZ')) { ev.preventDefault(); ev.shiftKey ? redo() : undo(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && (code === 'KeyY')) { ev.preventDefault(); redo(); return; }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (k === 'escape') { if (draft) cancelDraft(); else if (nodeEdit || xf) { closeNodes(); renderProps(); } else select(null); hint(toolHint(tool)); return; }
+    if (k === 'enter' && draft) { finishDraft(); return; }
+    if (k === 'backspace' && draft) { ev.preventDefault(); draft.pts.pop(); drawDraft(); hint(drawHint()); return; }
+    if ((k === 'delete' || k === 'backspace') && nodeEdit && nodeEdit.sel.size) { ev.preventDefault(); delNodes(); renderProps(); return; }
+    if (k === '+' || k === '=' || code === 'NumpadAdd') { map.zoomIn(0.5); return; }
+    if (k === '-' || code === 'NumpadSubtract') { map.zoomOut(0.5); return; }
+    if (code === 'Digit0' || code === 'Numpad0') { map.fitBounds(L.latLngBounds(LY.zooBoundary), { padding: [10, 10] }); return; }
+    if (xf && !xf.point && (k === '[' || k === ']')) { xfStep((k === ']' ? 1 : -1) * (ev.shiftKey ? 15 : 1)); renderProps(); return; }
+    if (k === 'delete' && sel && !nodeEdit) { if (sel.edit) act('del'); else if (sel.obj && sel.obj !== 'boundary') act('rm'); return; }
+    const byCode = { KeyV: 'select', KeyP: 'path', KeyA: 'plaza', KeyF: 'fence', KeyG: 'gate', KeyB: 'building', KeyU: 'umbrella', KeyT: 'tree', KeyW: 'water', KeyX: 'remove', KeyN: 'note', KeyM: 'place', KeyO: 'boundary', KeyL: 'animal' };
+    if (byCode[code]) { setTool(byCode[code]); return; }
+    if (code === 'KeyS') { snapOn = !snapOn; const c = $('#snapOn'); if (c) c.checked = snapOn; hint('Магнит ' + (snapOn ? 'включён' : 'выключен')); return; }
+    if (/^Digit[1-4]$/.test(code)) { UI.base = BASES[+code.slice(5) - 1][0]; saveUI(); renderMapbar(); applyBase(); return; }
+    if (code === 'Digit5') { UI.draw = !UI.draw; saveUI(); renderMapbar(); applyBase(); }
+  });
+}
+function bindPanel() {
+  $$('.tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  $('#bUndo').onclick = undo; $('#bRedo').onclick = redo;
+  $('#fileIn').onchange = ev => { const f = ev.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { importText.fname = f.name; importText(r.result); importText.fname = ''; }; r.readAsText(f); ev.target.value = ''; };
+}
+function showTab(t) {
+  $$('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  $('#paneTools').hidden = t !== 'tools'; $('#paneProps').hidden = t !== 'props'; $('#paneEdits').hidden = t !== 'edits';
+  $('#panel').classList.remove('min');
+}
+let hintT = null;
+function hint(s) { const h = $('#hint'); if (!h) return; if (s == null) return; h.textContent = s; clearTimeout(hintT); if (/^(Сохранено|Отменено|Повторено|Выгружено|загружено)/.test(s)) hintT = setTimeout(() => h.textContent = toolHint(tool) || '', 2500); }
+function refreshAll() {
+  if (!map) return;
+  restyleObjects(); drawEdits();
+  if (sel && sel.obj && objIndex[sel.obj]) objIndex[sel.obj].layer.setStyle({ color: '#e0218a', weight: 3 });
+  renderProps(); renderEdits();
+  $('#bUndo').disabled = !undoStack.length; $('#bRedo').disabled = !redoStack.length;
+}
+// для проверок (Playwright)
+window.Demo001 = { get edits() { return edits; }, get tool() { return tool; }, setTool, get map() { return map; }, objIndex: () => objIndex, exportFile, importText, undo, redo,
+  select, act, get nodeEdit() { return nodeEdit; }, get xf() { return xf; }, openNodes, openXf, xfStep, delNodes, placeMarkers: () => placeMarkers };
+})();
+</script>
+</body>
+</html>
