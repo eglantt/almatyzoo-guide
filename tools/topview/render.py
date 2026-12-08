@@ -14,6 +14,8 @@ data.json (дорожки, убранные линии basemapHide).
 0.1.14: дорожки — tools/topview/src/topview-paths.json (вариант 2 заказчика: полосы OSM 2,8 м, сдвинутые в просветы между
 оградами и обрезанные по ограде, + мощёные площадки из топосъёмки; сборка — paths_from_topo.py).
 Все размеры заданы в метрах — рендер одинаково выглядит при любом шаге пикселя.
+Демо 003 (редактор): третий аргумент — источник с правками заказчика (merge003: здания с крышами, ограды, вода, деревья,
+правленые дорожки, вольеры, газоны, клумбы, площадки, навесы, беседки, мост). Без него — как раньше.
 """
 import json, math, os, sys, numpy as np
 from scipy import ndimage
@@ -25,6 +27,7 @@ from shapely.geometry import Polygon, Point
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 HERE = os.path.dirname(os.path.abspath(__file__))
 R = float(sys.argv[1]) if len(sys.argv) > 1 else 0.1
+EDIT = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else None
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, 'out', 'topview.png')
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 PX = 0.2 / R                     # параметры подобраны на 0,2 м/px; PX переводит «пиксели 0,2 м» в пиксели текущего шага
@@ -47,6 +50,25 @@ trees = np.array(SRC['trees']); SP = np.array(SRC['spots'])
 base_poly = lambda cls: [[m(*c) for c in f['g'][0]] for f in BASE['features'] if f['t'] == 'p' and f['c'] in cls]
 base_line = lambda pref: [(f['c'], [m(*c) for c in f['g']]) for f in BASE['features'] if f['t'] == 'l' and f['c'].startswith(pref)]
 PATH_AREAS = json.load(open(HERE + '/src/topview-paths.json'))['areas']      # [внешний контур, дыры…], метры от center
+broof = [None] * len(bld); tsize = None; EXTRAS = []; PEDIT = []; walls_e = []
+if EDIT:                                               # правки заказчика (демо 003)
+    bld = [b['g'] for b in EDIT['buildings']]; bmat = [b['mat'] for b in EDIT['buildings']]; broof = [b.get('roof') for b in EDIT['buildings']]
+    fences = [f['g'] + ([f['g'][0]] if f['closed'] else []) for f in EDIT['fences'] if f.get('type') != 'wall']
+    walls_e = [f['g'] + ([f['g'][0]] if f['closed'] else []) for f in EDIT['fences'] if f.get('type') == 'wall']
+    water = EDIT['water']
+    trees = np.array([t[:2] for t in EDIT['trees']]); tsize = [t[2] for t in EDIT['trees']]
+    EXTRAS = EDIT['extras']; PEDIT = EDIT['paths']
+    for x in EXTRAS:                                   # стороны вольера — ограды
+        if x['kind'] != 'enclosure': continue
+        g = x['g']; sd = x.get('sides') or []
+        for i in range(len(g)):
+            t_ = sd[i] if i < len(sd) else 'mesh'
+            seg = [g[i], g[(i + 1) % len(g)]]
+            if t_ in ('mesh', 'grille'): fences.append(seg)
+            elif t_ == 'wall': walls_e.append(seg)
+    water = water + [x['g'] for x in EXTRAS if x['kind'] == 'enclosure' and x.get('ground') == 'water']
+def circle_pts(c, d, n=40): return [(c[0] + d / 2 * math.cos(2 * math.pi * i / n), c[1] + d / 2 * math.sin(2 * math.pi * i / n)) for i in range(n)]
+def hexrgb(h): h = (h or '#969692').lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 # ---------- кадр: граница OSM ± 25 м (как у прежних слоёв) ----------
 bx = np.array(boundary); MARG = 25
@@ -137,6 +159,25 @@ lx, ly, lz = math.cos(alt) * math.sin(az), math.cos(alt) * math.cos(az), math.si
 hs = (-dzdx * lx + dzdy * ly + lz) / np.sqrt(dzdx ** 2 + dzdy ** 2 + 1) / math.sin(alt); del dzdx, dzdy
 hs = 1 + (np.clip(hs, 0.6, 1.25) - 1) * IN_g
 img *= hs[..., None] ** 0.8; del hs
+if EXTRAS:                                             # газоны, грунт вольеров, клумбы
+    gn = noise(3.0, 3, 0.5, 31)
+    GC = {'grass': ((92, 150, 60), (112, 166, 70)), 'soil': ((160, 132, 96), (182, 154, 112)), 'sand': ((222, 204, 156), (236, 220, 176))}
+    for x in EXTRAS:
+        k = x['kind']; g = x['g']
+        if k == 'lawn': c0, c1 = (84, 150, 56), (104, 168, 66)
+        elif k == 'enclosure' and x.get('ground') in GC: c0, c1 = GC[x['ground']]
+        elif k == 'flowerbed': c0, c1 = (120, 92, 64), (142, 108, 74)
+        else: continue
+        mm = mask(polys([g])); kk = gn[mm][:, None]
+        img[mm] = np.array(c0, np.float32) * (1 - kk) + np.array(c1, np.float32) * kk
+        if k == 'flowerbed':
+            fl = mm & (rng.random((Hd, Wd)) > 0.93)
+            fl = ndimage.binary_dilation(fl, iterations=it(0.6)) & mm
+            cols = np.array([(214, 60, 74), (240, 196, 60), (236, 128, 170), (250, 250, 240), (150, 90, 200)], np.float32)
+            img[fl] = cols[rng.integers(0, len(cols), fl.sum())]
+            if x.get('border', True):
+                ed_ = mm & ~ndimage.binary_erosion(mm, iterations=it(1.2)); img[ed_] = (196, 190, 178)
+    del gn
 print('земля', flush=True)
 
 # ---------- 2. вода ----------
@@ -163,10 +204,45 @@ def area_mask():
         for h in a[1:]: d.polygon([P2(c) for c in h], fill=0)
     return np.array(im) > 0
 M_PATHS = area_mask() & M_zoo
+img_land = img.copy() if PEDIT else None              # земля без дорожек — на место убранной полосы
 outer = ndimage.binary_dilation(M_PATHS, iterations=it(1)) & ~M_PATHS
 img[outer] = (168, 150, 118)
 pn = noise(1.5, 2, 0.5, 21)
-img[M_PATHS] = np.array((228, 216, 190), np.float32)[None, :] * (0.96 + 0.06 * pn[M_PATHS])[:, None]; del pn
+if PEDIT:                                              # правленые и убранные дорожки: старая полоса стирается, новая — 2,8 м
+    ed_ids = {p['target'] for p in PEDIT if p.get('target')}
+    keep = [[m(*c) for c in p['coords']] for p in D['paths'] if p['id'] not in ed_ids]
+    news = [p['new'] for p in PEDIT if p.get('new')]; olds = [p['old'] for p in PEDIT if p.get('old')]
+    M_new = mask(lines(news, 2.8)) & M_zoo
+    M_old = mask(lines(olds, 15.0)) & ~mask(lines(keep, 9.0)) & ~M_new      # полосы сдвигались от оси OSM до 7 м
+    gone_ = ndimage.binary_dilation(M_PATHS, iterations=it(1.5)) & M_old     # полоса вместе с каймой
+    img[gone_] = img_land[gone_]
+    M_PATHS = (M_PATHS & ~M_old) | M_new
+    pn = noise(1.5, 2, 0.5, 21)
+    rim = ndimage.binary_dilation(M_new, iterations=it(1)) & ~M_PATHS; img[rim] = (168, 150, 118)
+    img[M_new] = np.array((228, 216, 190), np.float32)[None, :] * (0.96 + 0.06 * pn[M_new])[:, None]; del pn
+del img_land
+SURF = {'asphalt': (150, 150, 146), 'tile': (206, 170, 130), 'concrete': (196, 194, 186), 'deck': (156, 116, 78), 'gravel': (204, 196, 178)}
+for x in EXTRAS:
+    if x['kind'] != 'plaza': continue
+    mm = mask(polys([x['g']])); M_PATHS |= mm
+    c = np.array(SURF.get(x.get('surface'), SURF['asphalt']), np.float32); ys, xs = np.nonzero(mm)
+    if x.get('surface') == 'deck':
+        rc_ = list(Polygon(x['g']).minimum_rotated_rectangle.exterior.coords); d1_ = np.subtract(rc_[1], rc_[0]); d2_ = np.subtract(rc_[2], rc_[1])
+        dd_ = d1_ if np.hypot(*d1_) >= np.hypot(*d2_) else d2_; a_ = math.atan2(dd_[1], dd_[0])     # доски поперёк длинной стороны
+        tex = 0.9 + 0.1 * (np.sin((xs * math.cos(a_) - ys * math.sin(a_)) * R / 0.14 * math.pi) > 0)
+    elif x.get('surface') == 'tile': tex = 0.94 + 0.06 * (((xs * R / 0.4).astype(int) + (ys * R / 0.4).astype(int)) % 2)
+    else: tex = 0.95 + 0.07 * rng.random(len(xs))
+    img[ys, xs] = c[None, :] * tex[:, None]
+    ed_ = mm & ~ndimage.binary_erosion(mm, iterations=it(1)); img[ed_] *= 0.85
+for x in EXTRAS:                                       # мост: настил поперёк, тёмные края
+    if x['kind'] != 'bridge' or len(x['g']) < 2: continue
+    w_ = float(x.get('width') or 2); mm = mask(lines([x['g']], w_)); M_PATHS |= mm
+    c = np.array(hexrgb((x.get('roof') or {}).get('color') or '#8a6a48'), np.float32)
+    a0_, b0_ = np.array(x['g'][0]), np.array(x['g'][-1]); dv = (b0_ - a0_) / (np.linalg.norm(b0_ - a0_) + 1e-6)
+    ys, xs = np.nonzero(mm); Xm = RX0 + (xs + 0.5) * R; Ym = RY1 - (ys + 0.5) * R
+    along = Xm * dv[0] + Ym * dv[1]
+    img[ys, xs] = c[None, :] * (0.88 + 0.14 * (np.sin(along / 0.16 * math.pi) > -0.6))[:, None]
+    ed_ = mm & ~ndimage.binary_erosion(mm, iterations=it(1)); img[ed_] *= 0.6
 del outer
 
 # ---------- 4. высоты зданий и крон (для теней) ----------
@@ -179,10 +255,17 @@ def crop_mask(p, pad=2):
     mm = np.array(im) > 0
     return (i0, i1, j0, j1, mm) if mm.any() else None
 roof_layers = []
+RSH = {'flat': 'flat', 'gable': 'gable', 'shed': 'shed', 'hip': 'pyramid', 'pyramid': 'pyramid', 'cone': 'cone'}
+for x in EXTRAS:                                       # навесы и беседки — как здания пониже, с крышей заказчика
+    if x['kind'] not in ('canopy', 'gazebo'): continue
+    g = x['g'] if len(x['g']) > 2 else circle_pts(x['g'][0], float(x.get('d') or 4))
+    bld = bld + [g]; bmat = bmat + ['membrane']; broof = broof + [dict(x.get('roof') or {}, _h=3.0 if x['kind'] == 'canopy' else 3.5)]
 for i, p in enumerate(bld):
     poly = Polygon(p)
     if poly.area < 2: continue
     a = poly.area; h = 4.0 if a < 60 else 5.0 if a < 300 else 6.0
+    rf = broof[i] or {}
+    if rf.get('_h'): h = rf['_h']
     cm = crop_mask(p)
     if cm is None: continue
     i0, i1, j0, j1, mm = cm
@@ -191,12 +274,16 @@ for i, p in enumerate(bld):
     rect = poly.minimum_rotated_rectangle; rc = list(rect.exterior.coords)
     e1 = np.subtract(rc[1], rc[0]); e2 = np.subtract(rc[2], rc[1]); L1, L2 = np.hypot(*e1), np.hypot(*e2)
     kind = 'cone' if circ > 0.85 and a > 50 else 'gable' if (a / rect.area > 0.88 and min(L1, L2) <= 14 and a < 600) else 'flat'
-    roof_layers.append((cm, bmat[i], kind, poly, (e1, e2, L1, L2), h))
+    if rf.get('shape') in RSH: kind = RSH[rf['shape']]
+    if rf.get('shape') in ('gable', 'shed') and rf.get('ridge') is not None:      # конёк — как задал заказчик (градусы от востока)
+        ra = math.radians(rf['ridge']); e1 = np.array((math.cos(ra), math.sin(ra))); e2 = np.array((-math.sin(ra), math.cos(ra))); L1, L2 = 1.0, 0.5
+    roof_layers.append((cm, rf.get('color') or bmat[i], kind, poly, (e1, e2, L1, L2), h))
 TREE_G = [np.array(c, np.float32) for c in ((46, 96, 42), (60, 112, 48), (38, 86, 46), (74, 118, 52))]
 tree_list = []
 ZOO_P = Polygon(zoo_b); TREE_OUT = 5.0                 # деревья за оградой — не дальше 5 м
 for k_, (x, y) in enumerate(trees):
     r_m = rng.uniform(2.0, 3.6); th = rng.uniform(6.0, 10.0); col = TREE_G[rng.integers(0, 4)] * rng.uniform(0.92, 1.08)
+    if tsize: r_m *= {'s': 0.6, 'm': 1.0, 'l': 1.45}.get(tsize[k_], 1.0)
     if not ZOO_P.contains(Point(x, y)) and ZOO_P.exterior.distance(Point(x, y)) > TREE_OUT: continue
     cx, cy = P2((x, y)); r = r_m / R
     i0, i1 = int(max(0, cy - r * 1.2 - 1)), int(min(Hd, cy + r * 1.2 + 2)); j0, j1 = int(max(0, cx - r * 1.2 - 1)), int(min(Wd, cx + r * 1.2 + 2))
@@ -248,14 +335,14 @@ del leaf
 print('кроны', flush=True)
 
 # ---------- 7. ограды и подпорные стенки (без теней) ----------
-M_fence = mask(lines(fences, 0.25)) | mask(lines(walls, 0.4))
+M_fence = mask(lines(fences, 0.25)) | mask(lines(walls + walls_e, 0.4))
 img[M_fence] = (48, 48, 44); del M_fence
 
 # ---------- 8. крыши (поверх всего; на крышах — тени от более высоких крон) ----------
 PAL = {'terracotta': (182, 98, 66), 'pink': (196, 120, 110), 'slate': (104, 112, 120), 'metal': (186, 190, 192), 'green': (96, 132, 100), 'membrane': (150, 150, 146)}
 lv = np.array((lx, ly, lz))
 for (i0, i1, j0, j1, mm), mat, kind, poly, (e1, e2, L1, L2), h in roof_layers:
-    base = np.array(PAL[mat], np.float32)
+    base = np.array(hexrgb(mat) if str(mat).startswith('#') else PAL.get(mat, PAL['membrane']), np.float32)
     ys, xs = np.nonzero(mm); Xm = RX0 + (xs + j0 + 0.5) * R; Ym = RY1 - (ys + i0 + 0.5) * R
     if kind == 'gable':
         ax = e1 / L1 if L1 >= L2 else e2 / L2
@@ -265,6 +352,19 @@ for (i0, i1, j0, j1, mm), mat, kind, poly, (e1, e2, L1, L2), h in roof_layers:
         col = base[None, :] * np.clip(n3 @ lv / lz, 0.6, 1.3)[:, None]
         col *= (0.94 + 0.06 * (np.sin(np.abs(s) / 0.35 * math.pi) > 0))[:, None]
         col[np.abs(s) < 0.22] = np.minimum(base * 1.25, 255)
+    elif kind == 'shed':                               # односкатная: светлее к коньку
+        ax = e1 / np.linalg.norm(e1); nrm = np.array((-ax[1], ax[0])); c = np.array(poly.centroid.coords[0])
+        s = (Xm - c[0]) * nrm[0] + (Ym - c[1]) * nrm[1]; s = (s - s.min()) / (np.ptp(s) + 1e-6)
+        n3 = np.array((-nrm[0] * 0.5, -nrm[1] * 0.5, 1.0)); n3 /= np.linalg.norm(n3)
+        col = base[None, :] * (np.clip(n3 @ lv / lz, 0.6, 1.3) * (0.96 + 0.06 * s))[:, None]
+    elif kind == 'pyramid':                            # шатёр / вальмовая: четыре ската к центру
+        c = np.array(poly.centroid.coords[0]); vx, vy = Xm - c[0], Ym - c[1]
+        ax = e1 / L1 if L1 >= L2 else e2 / L2; bx_ = np.array((-ax[1], ax[0]))
+        u, v = vx * ax[0] + vy * ax[1], vx * bx_[0] + vy * bx_[1]
+        hu = np.abs(u) / (np.abs(u).max() + 1e-6) >= np.abs(v) / (np.abs(v).max() + 1e-6)
+        nx = np.where(hu, np.sign(u) * ax[0], np.sign(v) * bx_[0]); ny = np.where(hu, np.sign(u) * ax[1], np.sign(v) * bx_[1])
+        n3 = np.c_[nx * 0.6, ny * 0.6, np.ones(len(nx))]; n3 /= np.linalg.norm(n3, axis=1)[:, None]
+        col = base[None, :] * np.clip(n3 @ lv / lz, 0.6, 1.3)[:, None]
     elif kind == 'cone':
         c = np.array(poly.centroid.coords[0]); vx, vy = Xm - c[0], Ym - c[1]; rr = np.hypot(vx, vy) + 1e-6
         n3 = np.c_[vx / rr * 0.5, vy / rr * 0.5, np.ones(len(rr))]; n3 /= np.linalg.norm(n3, axis=1)[:, None]
